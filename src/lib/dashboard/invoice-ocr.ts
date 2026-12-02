@@ -20,6 +20,7 @@ export interface InvoiceExtraction {
   corrections?: string[];
   readMethod?: "embedded-pdf-text" | "browser-ocr" | "server-ocr";
   confidence?: number;
+  logoDataUrl?: string | null;
 }
 
 export interface InvoiceReadResult {
@@ -249,10 +250,47 @@ function extractInvoiceDate(text: string) {
   const months =
     "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
   const dateToken = `(?:\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|(?:${months})\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+(?:${months})\\s+\\d{4})`;
-  const match = text.match(
-    new RegExp(`(?:invoice\\s+date|bill\\s+date|date|dated)\\s*[:#-]?\\s*(${dateToken})`, "i"),
+  return extractDateBesideLabel(
+    text,
+    /(?:invoice\s+date|bill\s+date|dated|(?<!due\s)\bdate\b)/i,
+    dateToken,
   );
-  return match?.[1] ? normalizeDate(match[1]) : null;
+}
+
+function extractDateBesideLabel(text: string, targetLabel: RegExp, dateToken: string) {
+  const directMatch = text.match(
+    new RegExp(`${targetLabel.source}\\s*[:#-]?\\s*(${dateToken})`, "i"),
+  );
+  if (directMatch?.[1]) {
+    const directDate = normalizeDate(directMatch[1]);
+    if (directDate) return directDate;
+  }
+
+  // Some PDFs place field labels on one row and their values directly below
+  // in matching columns. In that layout, pair each label with the date in the
+  // same column instead of expecting the date to follow the label inline.
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const allDateLabels =
+    /(?:invoice\s+date|bill\s+date|due\s+date|payment\s+due|due\s+on|pay(?:ment)?\s+by|dated|date)/gi;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const targetMatch = targetLabel.exec(line);
+    targetLabel.lastIndex = 0;
+    if (!targetMatch || targetMatch.index === undefined) continue;
+
+    const targetColumn = [...line.matchAll(allDateLabels)].filter(
+      (label) => (label.index ?? 0) < targetMatch.index!,
+    ).length;
+    for (let valueIndex = index + 1; valueIndex < Math.min(lines.length, index + 4); valueIndex += 1) {
+      const valueLine = lines[valueIndex] ?? "";
+      const dates = [...valueLine.matchAll(new RegExp(dateToken, "gi"))];
+      const date = dates[targetColumn]?.[0];
+      if (!date) continue;
+      const normalized = normalizeDate(date);
+      if (normalized) return normalized;
+    }
+  }
+  return null;
 }
 
 function extractInvoiceAmount(text: string) {
@@ -338,43 +376,41 @@ function extractDueDate(text: string): { dueDate: string | null; reason?: string
   const months =
     "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
   const dateToken = `(?:\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|(?:${months})\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+(?:${months})\\s+\\d{4})`;
-  const dueLabels = new RegExp(
-    `(?:due\\s+date|payment\\s+due|due\\s+on|pay(?:ment)?\\s+by)\\s*[:#-]?\\s*(${dateToken})`,
-    "i",
+  const dueDate = extractDateBesideLabel(
+    text,
+    /(?:due\s+date|payment\s+due|due\s+on|pay(?:ment)?\s+by)/i,
+    dateToken,
   );
-  const dueMatch = text.match(dueLabels);
-  if (dueMatch?.[1]) {
-    const dueDate = normalizeDate(dueMatch[1]);
-    return dueDate
-      ? { dueDate }
-      : {
-          dueDate: null,
-          reason: `OCR found a due-date field, but could not interpret the value: ${dueMatch[1]}.`,
-        };
-  }
+  if (dueDate) return { dueDate };
 
-  const invoiceDateMatch = text.match(
-    new RegExp(`(?:invoice\\s+date|bill\\s+date|dated)\\s*[:#-]?\\s*(${dateToken})`, "i"),
-  );
-  const termsMatch = text.match(/\bnet\s+(\d{1,3})\b/i);
-  if (invoiceDateMatch?.[1] && /\bdue\s+on\s+receipt\b/i.test(text)) {
-    const invoiceDate = normalizeDate(invoiceDateMatch[1]);
-    if (invoiceDate) return { dueDate: invoiceDate };
-  }
-  if (invoiceDateMatch?.[1] && termsMatch?.[1]) {
-    const invoiceDate = normalizeDate(invoiceDateMatch[1]);
-    if (invoiceDate) {
-      const due = new Date(`${invoiceDate}T00:00:00`);
-      due.setDate(due.getDate() + Number(termsMatch[1]));
-      return {
-        dueDate: `${due.getFullYear().toString().padStart(4, "0")}-${(due.getMonth() + 1).toString().padStart(2, "0")}-${due.getDate().toString().padStart(2, "0")}`,
-      };
-    }
-  }
-  if (invoiceDateMatch?.[1] && !termsMatch) {
+  const dueLabelFound = /(?:due\s+date|payment\s+due|due\s+on|pay(?:ment)?\s+by)/i.test(text);
+  if (dueLabelFound) {
     return {
       dueDate: null,
-      reason: `OCR read the invoice date as “${invoiceDateMatch[1]}”, but found no explicit due date or Net N payment term to calculate one.`,
+      reason: "OCR found a due-date field, but could not interpret the value beside it.",
+    };
+  }
+
+  const invoiceDate = extractDateBesideLabel(
+    text,
+    /(?:invoice\s+date|bill\s+date|dated)/i,
+    dateToken,
+  );
+  const termsMatch = text.match(/\bnet\s+(\d{1,3})\b/i);
+  if (invoiceDate && /\bdue\s+on\s+receipt\b/i.test(text)) {
+    return { dueDate: invoiceDate };
+  }
+  if (invoiceDate && termsMatch?.[1]) {
+    const due = new Date(`${invoiceDate}T00:00:00`);
+    due.setDate(due.getDate() + Number(termsMatch[1]));
+    return {
+      dueDate: `${due.getFullYear().toString().padStart(4, "0")}-${(due.getMonth() + 1).toString().padStart(2, "0")}-${due.getDate().toString().padStart(2, "0")}`,
+    };
+  }
+  if (invoiceDate && !termsMatch) {
+    return {
+      dueDate: null,
+      reason: `OCR read the invoice date as “${invoiceDate}”, but found no explicit due date or Net N payment term to calculate one.`,
     };
   }
   return {

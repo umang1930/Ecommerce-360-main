@@ -136,7 +136,7 @@ export function SidebarContent() {
           )}
         >
           <ReceiptText className="size-4 shrink-0" />
-          <span className="truncate">Invoices</span>
+          <span className="truncate">Vendor Invoices</span>
         </Link>
         <Link
           to="/synced-orders"

@@ -1,4 +1,4 @@
-import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
 import { createWorker } from "tesseract.js";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -56,6 +56,53 @@ async function recognizeImage(worker: TesseractWorker, bytes: Uint8Array) {
   return { text: result.data.text, method: "server-ocr" as const, confidence: Math.round(result.data.confidence) };
 }
 
+function makeLogoPreview(source: { width: number; height: number }, draw: (context: SKRSContext2D, width: number, height: number) => void) {
+  const preview = createCanvas(240, 120);
+  const context = preview.getContext("2d");
+  context.fillStyle = "white";
+  context.fillRect(0, 0, preview.width, preview.height);
+  const cropWidth = Math.max(1, Math.floor(source.width * 0.32));
+  const cropHeight = Math.max(1, Math.floor(source.height * 0.2));
+  draw(context, cropWidth, cropHeight);
+  return preview.toDataURL("image/png");
+}
+
+async function extractLogoPreview(bytes: Uint8Array, isImage: boolean, pdf?: PDFDocumentProxy) {
+  try {
+    if (isImage) {
+      const image = await loadImage(bytes);
+      return makeLogoPreview(image, (context, cropWidth, cropHeight) => {
+        const scale = Math.min(240 / cropWidth, 120 / cropHeight);
+        const width = cropWidth * scale;
+        const height = cropHeight * scale;
+        context.drawImage(image, 0, 0, cropWidth, cropHeight, (240 - width) / 2, (120 - height) / 2, width, height);
+      });
+    }
+    if (!pdf || pdf.numPages < 1) return null;
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 1 });
+    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+    const context = canvas.getContext("2d");
+    context.fillStyle = "white";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    try {
+      await page.render({ canvas: canvas as never, canvasContext: context as never, viewport }).promise;
+      return makeLogoPreview(canvas, (previewContext, cropWidth, cropHeight) => {
+        const scale = Math.min(240 / cropWidth, 120 / cropHeight);
+        const width = cropWidth * scale;
+        const height = cropHeight * scale;
+        previewContext.drawImage(canvas, 0, 0, cropWidth, cropHeight, (240 - width) / 2, (120 - height) / 2, width, height);
+      });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } catch (error) {
+    console.warn("Could not generate invoice logo preview", error);
+    return null;
+  }
+}
+
 async function recognizePdf(worker: TesseractWorker, pdf: PDFDocumentProxy): Promise<InvoiceReadResult> {
   const pages: string[] = [];
   const confidences: number[] = [];
@@ -90,9 +137,11 @@ export async function extractInvoiceOnServer(bytes: Uint8Array, mimeType: string
   const pdf = isImage ? undefined : await getDocument({ data: new Uint8Array(bytes) }).promise;
   let worker: TesseractWorker | undefined;
   try {
+    const logoDataUrl = await extractLogoPreview(bytes, isImage, pdf);
     if (pdf) {
       const embedded = await extractEmbeddedText(pdf);
-      if (readablePdfText(embedded)) return extractInvoiceMetadata(embedded, { method: "embedded-pdf-text" });
+      if (readablePdfText(embedded))
+        return { ...extractInvoiceMetadata(embedded, { method: "embedded-pdf-text" }), logoDataUrl };
     }
     const cachePath = join(tmpdir(), "ecommerce360-tessdata");
     await mkdir(cachePath, { recursive: true });
@@ -106,7 +155,7 @@ export async function extractInvoiceOnServer(bytes: Uint8Array, mimeType: string
     const read = isImage
       ? await recognizeImage(worker, bytes)
       : await recognizePdf(worker, pdf!);
-    return extractInvoiceMetadata(read.text, read);
+    return { ...extractInvoiceMetadata(read.text, read), logoDataUrl };
   } finally {
     try {
       if (worker) await worker.terminate();

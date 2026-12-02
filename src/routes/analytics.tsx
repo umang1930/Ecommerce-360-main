@@ -69,22 +69,30 @@ function MetricCard({
   note,
   icon: Icon,
   noteTone = "muted",
+  accent = "blue",
 }: {
   label: string;
   value: string;
   note: string;
   icon: typeof TrendingUp;
   noteTone?: "muted" | "orange";
+  accent?: "emerald" | "orange" | "rose" | "blue";
 }) {
+  const accents = {
+    emerald: { icon: "bg-emerald-50 text-emerald-700", value: "text-emerald-800" },
+    orange: { icon: "bg-orange-50 text-orange-700", value: "text-orange-800" },
+    rose: { icon: "bg-rose-50 text-rose-700", value: "text-rose-800" },
+    blue: { icon: "bg-sky-50 text-sky-700", value: "text-sky-800" },
+  }[accent];
   return (
     <article className="rounded-[1.35rem] border border-border bg-card p-5 shadow-sm sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
-        <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-primary">
+        <span className={`flex size-10 items-center justify-center rounded-full ${accents.icon}`}>
           <Icon className="size-[18px]" />
         </span>
       </div>
-      <p className="mt-3 text-[1.8rem] font-semibold tracking-tight text-foreground sm:text-[2rem]">
+      <p className={`mt-3 text-[1.8rem] font-semibold tracking-tight sm:text-[2rem] ${accents.value}`}>
         {value}
       </p>
       <p
@@ -96,11 +104,17 @@ function MetricCard({
   );
 }
 
-function ReportValue({ label, value }: { label: string; value: string }) {
+function ReportValue({ label, value, tone = "slate" }: { label: string; value: string; tone?: "slate" | "blue" | "orange" | "emerald" }) {
+  const valueTones = {
+    slate: "text-foreground",
+    blue: "text-sky-700",
+    orange: "text-orange-700",
+    emerald: "text-emerald-700",
+  };
   return (
     <div>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">{value}</p>
+      <p className={`mt-1 text-sm font-semibold tabular-nums ${valueTones[tone]}`}>{value}</p>
     </div>
   );
 }
@@ -143,17 +157,17 @@ function Recommendation({
   title: string;
   detail: string;
   icon: typeof Lightbulb;
-  tone: "amber" | "blue" | "slate";
+  tone: "amber" | "blue" | "emerald";
 }) {
   const styles = {
-    amber: "border-amber-200 bg-amber-50/70",
-    blue: "border-sky-200 bg-sky-50/60",
-    slate: "border-border bg-secondary/40",
+    amber: "border-amber-200/80 bg-amber-50/45",
+    blue: "border-sky-200/80 bg-sky-50/45",
+    emerald: "border-emerald-200/80 bg-emerald-50/45",
   };
   const iconStyles = {
     amber: "text-amber-700",
-    blue: "text-primary",
-    slate: "text-muted-foreground",
+    blue: "text-sky-700",
+    emerald: "text-emerald-700",
   };
 
   return (
@@ -214,6 +228,7 @@ function AnalyticsPage() {
               value={currency(report.estimatedNetSales)}
               note={`${report.netUnits} net units · after returns and cancellations`}
               icon={BadgeIndianRupee}
+              accent="emerald"
             />
             <MetricCard
               label="Ad spend"
@@ -221,6 +236,7 @@ function AnalyticsPage() {
               note={`${percent(adShare)} of estimated net sales`}
               icon={Megaphone}
               noteTone="orange"
+              accent="orange"
             />
             <MetricCard
               label="Returns & cancellations"
@@ -228,12 +244,14 @@ function AnalyticsPage() {
               note={`${percent(returnRate)} of ${report.grossUnits} gross units`}
               icon={RotateCcw}
               noteTone="orange"
+              accent="rose"
             />
             <MetricCard
               label="Pending settlement"
               value={currency(report.pendingSettlement)}
               note={`${currency(report.pendingSettlement, 2)} reported as pending from Flipkart`}
               icon={ArrowDownRight}
+              accent="blue"
             />
           </section>
 
@@ -254,36 +272,36 @@ function AnalyticsPage() {
                   label="Estimated net sales"
                   value={report.estimatedNetSales}
                   max={report.estimatedNetSales}
-                  color="bg-primary"
+                  color="bg-sky-400"
                 />
                 <ProgressMetric
                   label="Marketplace expenses"
                   value={report.marketplaceExpenses}
                   max={report.estimatedNetSales}
-                  color="bg-orange-500"
+                  color="bg-orange-400"
                 />
                 <ProgressMetric
                   label="Including advertising"
                   value={report.adsExpense}
                   max={report.estimatedNetSales}
-                  color="bg-sky-600"
+                  color="bg-blue-400"
                 />
                 <ProgressMetric
                   label="Projected bank settlement"
                   value={report.projectedSettlement}
                   max={report.estimatedNetSales}
-                  color="bg-emerald-600"
+                  color="bg-emerald-400"
                 />
               </div>
 
               <div className="mt-5 flex flex-wrap justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
                 <p className="text-muted-foreground">
                   Already paid{" "}
-                  <strong className="ml-2 text-foreground">{currency(report.alreadyPaid)}</strong>
+                  <strong className="ml-2 text-emerald-700">{currency(report.alreadyPaid)}</strong>
                 </p>
                 <p className="text-muted-foreground">
                   Input tax credits{" "}
-                  <strong className="ml-2 text-foreground">
+                  <strong className="ml-2 text-sky-700">
                     {currency(report.inputTaxCredits)}
                   </strong>
                 </p>
@@ -295,14 +313,17 @@ function AnalyticsPage() {
                 <ReportValue
                   label="Net bank settlement"
                   value={currency(report.settlementReport.netBankSettlement)}
+                  tone="emerald"
                 />
                 <ReportValue
                   label="Ads wallet fees"
                   value={currency(report.settlementReport.adsWalletFees)}
+                  tone="orange"
                 />
                 <ReportValue
                   label="Sales / returns"
                   value={`${report.settlementReport.saleOrders} / ${report.settlementReport.returns} orders`}
+                  tone="blue"
                 />
               </div>
               <p className="mt-4 text-xs leading-5 text-muted-foreground">
@@ -338,14 +359,14 @@ function AnalyticsPage() {
                   title="Review campaign return before adding budget"
                   detail={`The P&L records ${currency(report.adsExpense)} in ads; the settlement report shows ${currency(report.settlementReport.adsWalletFees)} in ads wallet fees plus ${currency(report.settlementReport.gstOnAds)} GST on ads fees. The reports use different date bases, so compare campaign attribution and wallet transactions before changing budgets.`}
                   icon={Megaphone}
-                  tone="slate"
+                  tone="blue"
                 />
                 <Recommendation
                   label="Revenue · reduce concentration"
                   title="Investigate the return and cancellation mix"
                   detail={`${report.returnedUnits} of ${report.grossUnits} gross units were returned or cancelled. RTO accounted for ${report.rtoUnits} units; inspect delivery and listing issues. The top SKU contributed ${Math.round(topSkuShare)}% of net sales.`}
                   icon={PackageCheck}
-                  tone="slate"
+                  tone="emerald"
                 />
               </div>
             </article>
@@ -379,16 +400,16 @@ function AnalyticsPage() {
                       <td className="py-3 pr-4 font-medium text-foreground">
                         {product.sku}
                         {index === 0 ? (
-                          <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-800">
+                          <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-800">
                             Top seller
                           </span>
                         ) : null}
                       </td>
                       <td className="py-3 pr-4 text-right tabular-nums">{product.netUnits}</td>
-                      <td className="py-3 pr-4 text-right font-medium tabular-nums text-foreground">
+                      <td className="py-3 pr-4 text-right font-medium tabular-nums text-emerald-800">
                         {currency(product.netSales)}
                       </td>
-                      <td className="py-3 text-right tabular-nums text-muted-foreground">
+                      <td className="py-3 text-right tabular-nums text-orange-700">
                         {currency(product.expenses)}
                       </td>
                     </tr>
