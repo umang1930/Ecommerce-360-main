@@ -189,16 +189,16 @@ export function InvoiceCenter() {
   }
 
   async function openFile(invoice: UploadedPdf, download = false) {
+    if (!download) {
+      window.location.assign(`/api/invoices?file=${encodeURIComponent(invoice.id)}`);
+      return;
+    }
     try {
       const file = await getUploadedPdf(invoice.id);
       const url = URL.createObjectURL(file);
       const link = document.createElement("a");
       link.href = url;
-      if (download) link.download = invoice.name;
-      else {
-        link.target = "_blank";
-        link.rel = "noreferrer";
-      }
+      link.download = invoice.name;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
