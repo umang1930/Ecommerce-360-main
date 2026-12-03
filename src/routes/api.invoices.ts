@@ -8,6 +8,7 @@ import {
 } from "@/lib/dashboard/invoice-storage.server";
 import type { InvoiceExtraction } from "@/lib/dashboard/invoice-ocr";
 import { extractInvoiceOnServer } from "@/lib/dashboard/invoice-ocr.server";
+import { emailInvoiceInProcess } from "@/lib/dashboard/invoice-email.server";
 
 function sameOrigin(request: Request) {
   const origin = request.headers.get("origin");
@@ -91,7 +92,10 @@ export const Route = createFileRoute("/api/invoices")({
           }
           await saveStoredInvoice({ id, name: file.name, type,
             category, ...(invoiceData ? { invoiceData } : {}), bytes });
-          return Response.json({ id, ...(invoiceData ? { invoiceData } : {}) }, { status: 201 });
+          const emailStatus = category === "invoice" && !isLegacyMigration
+            ? await emailInvoiceInProcess(invoiceData)
+            : undefined;
+          return Response.json({ id, ...(invoiceData ? { invoiceData } : {}), ...(emailStatus ? { emailStatus } : {}) }, { status: 201 });
         } catch (error) { return errorResponse(error); }
       },
       PATCH: async ({ request }) => {

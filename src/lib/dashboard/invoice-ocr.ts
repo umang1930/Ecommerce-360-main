@@ -7,6 +7,7 @@ export interface InvoiceExtraction {
   invoiceDate?: string | null;
   vendorName?: string | null;
   vendorGstin?: string | null;
+  contactEmail?: string | null;
   bankName?: string | null;
   accountHolder?: string | null;
   bankAccountNumber?: string | null;
@@ -38,6 +39,7 @@ export function extractInvoiceMetadata(
   const invoiceDate = extractInvoiceDate(correctedText);
   const vendorName = findVendorName(correctedText);
   const vendorGstin = extractVendorGstin(correctedText);
+  const contactEmail = correctedText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() ?? null;
   const bankName =
     extractLabeledValue(correctedText, /bank\s+name/i)?.replace(
       /\s+(?:COURIERS?\s+CHARGES|CGST|SGST|IGST|GRAND\s+TOTAL|TOTAL|BRANCH\b).*$/i,
@@ -63,6 +65,7 @@ export function extractInvoiceMetadata(
     invoiceDate,
     vendorName,
     vendorGstin,
+    contactEmail,
     bankName,
     accountHolder,
     bankAccountNumber,
@@ -173,7 +176,7 @@ function findVendorName(text: string) {
     )
     .find((line) => {
       const compact = line.replace(/[^A-Za-z]/g, "").toLowerCase();
-      const invoiceMark = /^(?:originalforrecipient|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
+      const invoiceMark = /^(?:invoiceoriginalforrecipient|originalforrecipient|invoiceoriginalfordisupplier|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
       return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark;
     });
   return candidate || null;

@@ -33,11 +33,14 @@ export async function listUploadedPdfs(): Promise<UploadedPdf[]> {
   return api<UploadedPdf[]>("/api/invoices?category=pdf");
 }
 
-export async function saveInvoices(files: File[], onFile?: (name: string) => void): Promise<void> {
+export async function saveInvoices(files: File[], onFile?: (name: string) => void): Promise<{ sent: number; skipped: number; failed: number }> {
+  const summary = { sent: 0, skipped: 0, failed: 0 };
   for (const file of files) {
     onFile?.(file.name);
-    await uploadFile(file, "invoice");
+    const result = await uploadFile(file, "invoice");
+    if (result.emailStatus) summary[result.emailStatus] += 1;
   }
+  return summary;
 }
 
 export async function listInvoices(): Promise<UploadedPdf[]> {
@@ -51,7 +54,7 @@ async function uploadFile(file: File, category: "pdf" | "invoice", invoiceData?:
   form.set("category", category);
   if (id) form.set("id", id);
   if (invoiceData) form.set("invoiceData", JSON.stringify(invoiceData));
-  await api<{ id: string }>("/api/invoices", { method: "POST", body: form });
+  return api<{ id: string; emailStatus?: "sent" | "skipped" | "failed" }>("/api/invoices", { method: "POST", body: form });
 }
 
 async function migrateLegacyFiles() {

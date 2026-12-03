@@ -3,6 +3,7 @@ import {
   Download,
   CircleAlert,
   CircleCheck,
+  Camera,
   ExternalLink,
   FileImage,
   FileScan,
@@ -65,6 +66,7 @@ function invoiceDetailTone(priority: InvoicePriority) {
 
 export function InvoiceCenter() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [invoices, setInvoices] = useState<UploadedPdf[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -168,9 +170,9 @@ export function InvoiceCenter() {
       setBusy(true);
       setOcrProgress("Uploading invoice files for shared server reading…");
       try {
-        await saveInvoices(accepted, (name) => setOcrProgress(`Reading ${name} on the server…`));
+        const emailSummary = await saveInvoices(accepted, (name) => setOcrProgress(`Reading ${name} on the server…`));
         await refresh();
-        setMessage(`${accepted.length} invoice file${accepted.length === 1 ? "" : "s"} uploaded and processed. Check the priority list for any that need review.`);
+        setMessage(`${accepted.length} invoice file${accepted.length === 1 ? "" : "s"} uploaded. Email: ${emailSummary.sent} sent, ${emailSummary.skipped} skipped, ${emailSummary.failed} failed. Check the priority list for any that need review.`);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Could not save the selected invoices.");
       } finally {
@@ -183,6 +185,7 @@ export function InvoiceCenter() {
         `Unsupported or invalid file${rejected.length === 1 ? "" : "s"}: ${rejected.join(", ")}`,
       );
     if (inputRef.current) inputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
   async function openFile(invoice: UploadedPdf, download = false) {
@@ -277,12 +280,16 @@ export function InvoiceCenter() {
               aria-label="Choose invoice PDFs or images"
               onChange={(event) => void upload(event.target.files)}
             />
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              disabled={busy}
-              className="group flex min-h-48 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/25 bg-primary/[0.025] px-5 py-7 text-center transition-all hover:border-primary/50 hover:bg-primary/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-wait"
-            >
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only"
+              aria-label="Take a photo of a paper invoice"
+              onChange={(event) => void upload(event.target.files)}
+            />
+            <div className="group flex min-h-48 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/25 bg-primary/[0.025] px-5 py-7 text-center transition-colors hover:border-primary/50 hover:bg-primary/[0.05]">
               <span className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-background text-primary shadow-sm transition-transform group-hover:-translate-y-0.5">
                 <UploadCloud className="size-6" />
               </span>
@@ -290,12 +297,19 @@ export function InvoiceCenter() {
                 {busy ? "Reading invoice files…" : "Choose invoice files"}
               </span>
               <span className="mt-1 text-sm text-muted-foreground">
-                Select PDFs or images from your device
+                Select an invoice file or take a photo of a paper copy
               </span>
-              <span className="mt-4 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm">
-                Browse files
-              </span>
-            </button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button type="button" size="sm" disabled={busy} onClick={() => inputRef.current?.click()}>
+                  <UploadCloud className="mr-1.5 size-4" />
+                  Browse files
+                </Button>
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => cameraInputRef.current?.click()}>
+                  <Camera className="mr-1.5 size-4" />
+                  Take photo
+                </Button>
+              </div>
+            </div>
             {message ? (
               <p role="status" className="mt-3 text-sm text-emerald-700">
                 {message}
@@ -405,10 +419,13 @@ export function InvoiceCenter() {
               const Icon = image ? FileImage : FileText;
               const priority = getInvoicePriority(invoice.invoiceData, amountThreshold);
               const compactVendor = invoice.invoiceData?.vendorName?.replace(/[^A-Za-z]/g, "").toLowerCase();
-              const vendorName = compactVendor === "originalforrecipient" ? null : invoice.invoiceData?.vendorName;
+              const vendorName = ["originalforrecipient", "invoiceoriginalforrecipient", "invoiceoriginalfordisupplier"].includes(compactVendor ?? "")
+                ? null
+                : invoice.invoiceData?.vendorName;
               const hasPaymentDetails = Boolean(
                 vendorName || invoice.invoiceData?.vendorGstin || invoice.invoiceData?.bankName ||
-                invoice.invoiceData?.accountHolder || invoice.invoiceData?.bankAccountNumber || invoice.invoiceData?.ifsc,
+                invoice.invoiceData?.accountHolder || invoice.invoiceData?.bankAccountNumber || invoice.invoiceData?.ifsc ||
+                invoice.invoiceData?.contactEmail,
               );
               return (
                 <li key={invoice.id} className="px-5 py-4">
@@ -517,28 +534,28 @@ export function InvoiceCenter() {
                       >
                         <Trash2 className="size-4" />
                       </Button>
-                      {invoice.invoiceData?.extraction !== "complete" || !invoice.invoiceData?.logoDataUrl ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => void retryReading(invoice)}
-                          aria-label={`Refresh invoice details and logo for ${invoice.name}`}
-                        >
-                          <RotateCcw className="size-4" />
-                          <span className="sr-only">Refresh invoice details and logo</span>
-                        </Button>
-                      ) : null}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void retryReading(invoice)}
+                        aria-label={`Re-read invoice details and email for ${invoice.name}`}
+                        title="Re-read invoice details"
+                      >
+                        <RotateCcw className="size-4" />
+                        <span className="sr-only">Re-read invoice details and email</span>
+                      </Button>
                     </div>
                   </div>
                   <div className="mt-3 rounded-xl border border-border bg-background/80 px-3 py-3 sm:px-4">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Vendor and payment details
                     </p>
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 xl:grid-cols-6">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 xl:grid-cols-7">
                       {[
                         ["Vendor", vendorName],
+                        ["Email for notification", invoice.invoiceData?.contactEmail || "Not found"],
                         ["GSTIN", invoice.invoiceData?.vendorGstin],
                         ["Bank", invoice.invoiceData?.bankName],
                         ["Account holder", invoice.invoiceData?.accountHolder],
