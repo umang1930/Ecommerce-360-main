@@ -37,9 +37,10 @@ export function extractInvoiceMetadata(
   const { text: correctedText, corrections } = correctGstinOcr(text);
   const { dueDate, reason } = extractDueDate(correctedText);
   const invoiceDate = extractInvoiceDate(correctedText);
-  const vendorName = findVendorName(correctedText);
-  const vendorGstin = extractVendorGstin(correctedText);
   const contactEmail = correctedText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() ?? null;
+  const detectedVendorName = findVendorName(correctedText);
+  const vendorName = preferEmailCompanyName(detectedVendorName, contactEmail);
+  const vendorGstin = extractVendorGstin(correctedText);
   const bankName =
     extractLabeledValue(correctedText, /bank\s+name/i)?.replace(
       /\s+(?:COURIERS?\s+CHARGES|CGST|SGST|IGST|GRAND\s+TOTAL|TOTAL|BRANCH\b).*$/i,
@@ -84,6 +85,17 @@ export function extractInvoiceMetadata(
     extracted.reason = `OCR confidence is ${read.confidence}%, so the detected date may be unreliable. Check the OCR text before using its priority.`;
   else if (reason) extracted.reason = reason;
   return extracted;
+}
+
+function preferEmailCompanyName(vendorName: string | null, email: string | null) {
+  if (!email || (vendorName && vendorName.trim().split(/\s+/).length > 1)) return vendorName;
+  const localPart = email.split("@")[0]?.toLowerCase().replace(/\d+$/, "").replace(/[._+-]/g, "") ?? "";
+  const suffixes = ["enterprises", "enterprise", "industries", "industry", "trading", "traders", "packaging", "corporation", "company", "solutions", "services", "technology", "technologies"];
+  const suffix = suffixes.find((candidate) => localPart.endsWith(candidate) && localPart.length - candidate.length >= 4);
+  if (!suffix || (vendorName && vendorName.length > 8)) return vendorName;
+  const first = localPart.slice(0, -suffix.length);
+  const title = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+  return `${title(first)} ${title(suffix)}`;
 }
 
 function correctGstinOcr(text: string) {
@@ -166,7 +178,7 @@ function findVendorName(text: string) {
   const header = text.split(/\b(?:bill\s+to|buyer\s+details|invoice\s+details)\b/i)[0] ?? text;
   const ignored =
     /^(?:tax\s+invoice|invoice|proforma\s+invoice|credit\s+note|debit\s+note|original(?:\s*for\s*recipient)?|duplicate|triplicate|gstin(?:\s+.*)?|phone(?:\s+no\.?)?\s*[:#-]?.*|state\s*[:#-]?.*|address\s*[:#-]?.*)$/i;
-  const candidate = header
+  const candidates = header
     .split(/\r?\n/)
     .map((line) =>
       line
@@ -174,12 +186,17 @@ function findVendorName(text: string) {
         .trim()
         .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9&(). -]+$/g, ""),
     )
-    .find((line) => {
+    .filter((line) => {
       const compact = line.replace(/[^A-Za-z]/g, "").toLowerCase();
       const invoiceMark = /^(?:invoiceoriginalforrecipient|originalforrecipient|invoiceoriginalfordisupplier|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
       return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark;
     });
-  return candidate || null;
+  const businessNamePattern = /\b(?:enterprise|enterprises|industr(?:y|ies)|traders?|trading|packaging|solutions?|systems?|corporation|corp\.?|limited|ltd\.?|private|pvt\.?|company|exports?|imports?|manufactur(?:ing|ers?)|technolog(?:y|ies)|services?|associates?|foods?|textiles?|motors?)\b/i;
+  const score = (line: string) => {
+    const words = line.match(/[A-Za-z0-9]+/g)?.length ?? 0;
+    return (businessNamePattern.test(line) ? 8 : 0) + Math.min(words, 4) + (line.length >= 10 ? 1 : 0);
+  };
+  return candidates.sort((left, right) => score(right) - score(left))[0] ?? null;
 }
 
 function extractVendorGstin(text: string) {
