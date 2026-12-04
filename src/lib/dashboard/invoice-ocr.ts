@@ -205,14 +205,16 @@ function findVendorName(text: string) {
       line
         .replace(/\s+/g, " ")
         .trim()
-        .replace(/^for\s+/i, "")
         .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9&(). -]+$/g, ""),
     )
     .filter((line) => {
       const compact = line.replace(/[^A-Za-z]/g, "").toLowerCase();
-      const invoiceMark = /^(?:invoiceoriginalforrecipient|originalforrecipient|invoiceoriginalfordisupplier|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
+      const invoiceMark = /^(?:invoiceoriginalforrecipient|originalforrecipientinvoice|originalforrecipient|invoiceoriginalfordisupplier|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
       const contactDetailLine = /\b(?:mobile|phone|email|e-?mail)\b|@/i.test(line);
-      return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark && !contactDetailLine;
+      const signatoryLine = /^for\s+/i.test(line);
+      const addressLine = /^(?:\d|(?:address|street|road|plot|flat|shop|unit)\b)/i.test(line) || /\b\d{6}\b/.test(line);
+      const invoiceMetadataLine = /^(?:amount|total|invoice\s*(?:#|no\.?|number|date)|due\s*date|customer\s+details|ph\.?|upi\s+id|ifsc|bank\s+name)/i.test(line);
+      return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark && !contactDetailLine && !signatoryLine && !addressLine && !invoiceMetadataLine;
     });
   const businessNamePattern = /\b(?:enterprise|enterprises|industr(?:y|ies)|traders?|trading|packaging|solutions?|systems?|corporation|corp\.?|limited|ltd\.?|private|pvt\.?|company|exports?|imports?|manufactur(?:ing|ers?)|technolog(?:y|ies)|services?|associates?|foods?|textiles?|motors?)\b/i;
   const score = (line: string) => {
