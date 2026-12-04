@@ -129,7 +129,7 @@ export const Route = createFileRoute("/api/invoices")({
             if (typeof body.paymentIntentUrl === "string") {
               try {
                 const intent = new URL(body.paymentIntentUrl);
-                if (intent.protocol !== "upi:" || intent.hostname !== "pay" || intent.searchParams.get("pa") !== upiId || intent.searchParams.get("am") !== String(amount) || intent.searchParams.get("tr") !== reference) {
+                if (intent.protocol !== "upi:" || intent.hostname !== "pay" || intent.searchParams.get("pa") !== upiId || Number(intent.searchParams.get("am")) !== amount || intent.searchParams.get("tr") !== reference) {
                   return Response.json({ error: "Payment intent URL does not match this attempt." }, { status: 400 });
                 }
                 paymentIntentUrl = intent.href;
