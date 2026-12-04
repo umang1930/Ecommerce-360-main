@@ -99,6 +99,14 @@ export async function updateInvoiceExtraction(id: string): Promise<void> {
   });
 }
 
+export async function saveVendorUpiId(id: string, vendorUpiId: string): Promise<void> {
+  await api<{ ok: true }>("/api/invoices", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, vendorUpiId }) });
+}
+
+export async function markInvoicePaid(id: string, utr: string): Promise<void> {
+  await api<{ ok: true }>("/api/invoices", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, markPaid: true, utr }) });
+}
+
 export async function getUploadedPdf(id: string): Promise<Blob> {
   const response = await fetch(`/api/invoices?file=${encodeURIComponent(id)}`, { credentials: "same-origin" });
   if (!response.ok) throw new Error("Could not retrieve this invoice file.");

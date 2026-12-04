@@ -19,6 +19,8 @@ import {
   getUploadedPdf,
   listInvoices,
   saveInvoices,
+  saveVendorUpiId,
+  markInvoicePaid,
   updateInvoiceExtraction,
   type UploadedPdf,
 } from "@/lib/dashboard/uploaded-pdfs";
@@ -47,7 +49,7 @@ function formatMoney(value: number) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
@@ -75,6 +77,7 @@ export function InvoiceCenter() {
   const [error, setError] = useState("");
   const [amountThreshold, setAmountThreshold] = useState(DEFAULT_HIGH_AMOUNT_THRESHOLD);
   const [statusFilter, setStatusFilter] = useState<InvoicePriority | "all">("all");
+  const [upiDrafts, setUpiDrafts] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     try {
@@ -230,6 +233,58 @@ export function InvoiceCenter() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not delete this invoice.");
     }
+  }
+
+  function currentUpi(invoice: UploadedPdf) {
+    return upiDrafts[invoice.id] ?? invoice.invoiceData?.vendorUpiId ?? "";
+  }
+
+  async function saveUpi(invoice: UploadedPdf) {
+    const vendorUpiId = currentUpi(invoice).trim();
+    if (vendorUpiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(vendorUpiId)) {
+      setError("Enter a valid UPI ID, such as vendor@bank.");
+      return;
+    }
+    try {
+      await saveVendorUpiId(invoice.id, vendorUpiId);
+      setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: vendorUpiId }));
+      await refresh();
+      setMessage("Vendor UPI ID saved with the invoice.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save the UPI ID."); }
+  }
+
+  async function startUpiPayment(invoice: UploadedPdf, vendorName: string) {
+    const upiId = currentUpi(invoice).trim();
+    const amount = invoice.invoiceData?.amount;
+    if (!Number.isFinite(amount) || (amount ?? 0) <= 0 || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return;
+    if (!window.confirm(`Review payment details\n\nVendor: ${vendorName}\nUPI ID: ${upiId}\nAmount: ${formatMoney(amount!)}\n\nContinue to a UPI app? Review the request there and enter your UPI PIN only in that app.`)) return;
+    const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}` });
+    window.location.href = `upi://pay?${params.toString()}`;
+    setMessage("UPI app launch requested. If no compatible app opens, copy the vendor UPI ID and amount into your UPI app manually. Returning here does not mark this invoice paid.");
+  }
+
+  async function markPaid(invoice: UploadedPdf) {
+    if (!window.confirm("Confirm that you completed this transfer successfully before recording it as paid.")) return;
+    const utr = window.prompt("Enter the transaction reference (UTR) for this successful transfer:");
+    if (utr === null) return;
+    try {
+      await markInvoicePaid(invoice.id, utr);
+      await refresh();
+      setMessage("Invoice marked paid with the UTR and payment date you provided.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not record the payment."); }
+  }
+
+  async function copyBankDetails(invoice: UploadedPdf) {
+    const data = invoice.invoiceData;
+    const details = [`Vendor: ${data?.vendorName ?? ""}`, `Bank: ${data?.bankName ?? ""}`, `Account holder: ${data?.accountHolder ?? ""}`, `Account number: ${data?.bankAccountNumber ?? ""}`, `IFSC: ${data?.ifsc ?? ""}`].filter((line) => !line.endsWith(": ")).join("\n");
+    try { await navigator.clipboard.writeText(details); setMessage("Bank details copied. Enter them manually in your banking or UPI app; no bank transfer was initiated."); }
+    catch { setMessage(details); }
+  }
+
+  async function copyUpiDetails(invoice: UploadedPdf, vendorName: string) {
+    const details = `Vendor: ${vendorName}\nUPI ID: ${currentUpi(invoice).trim()}\nAmount: ${formatMoney(invoice.invoiceData?.amount ?? 0)}`;
+    try { await navigator.clipboard.writeText(details); setMessage("Payment details copied. Open your UPI app and enter them manually, then review the recipient and amount there."); }
+    catch { setMessage(details); }
   }
 
   const priorityLabels: Record<InvoicePriority, string> = {
@@ -577,6 +632,23 @@ export function InvoiceCenter() {
                         </p>
                       ) : null}
                     </dl>
+                  </div>
+                  <div className="mt-3 rounded-xl border border-border bg-background/80 px-3 py-3 sm:px-4">
+                    <p className="text-sm font-semibold text-foreground">Manual vendor payment</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Invoice amount: {invoice.invoiceData?.amount && invoice.invoiceData.amount > 0 ? formatMoney(invoice.invoiceData.amount) : "Not available"}. No payment provider or transfer verification is connected.</p>
+                    <label className="mt-3 block max-w-md text-xs font-medium text-foreground">Vendor UPI ID
+                      <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => void saveUpi(invoice)}>Save UPI ID</Button>
+                      {Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0 && /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim()) ? <Button type="button" size="sm" variant="outline" onClick={() => void copyUpiDetails(invoice, vendorName ?? "Vendor")}>Copy payment details</Button> : null}
+                      <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
+                      {!invoice.invoiceData?.paid ? <Button type="button" size="sm" variant="outline" onClick={() => void markPaid(invoice)}>Mark paid with UTR</Button> : null}
+                      {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc && !currentUpi(invoice).trim() ? <Button type="button" size="sm" variant="outline" onClick={() => void copyBankDetails(invoice)}>Copy bank details</Button> : null}
+                    </div>
+                    {invoice.invoiceData?.paid ? <p className="mt-2 text-xs font-medium text-emerald-700">Recorded paid{invoice.invoiceData.paymentDate ? ` on ${formatDate(invoice.invoiceData.paymentDate)}` : ""}{invoice.invoiceData.utr ? ` · UTR ${invoice.invoiceData.utr}` : ""}</p> : null}
+                    {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <p className="mt-2 text-xs text-muted-foreground">Bank account and IFSC are not used in a UPI-ID payment intent. Enter copied details manually in your banking app, or connect an approved payout API for automated bank transfers.</p> : null}
+                    <p className="mt-2 text-xs text-muted-foreground">UPI app opening depends on device and browser support. Review recipient and amount in the app, and enter your UPI PIN only there. Never share your PIN, OTP, or banking password here.</p>
                   </div>
                 </li>
               );

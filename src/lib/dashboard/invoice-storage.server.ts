@@ -112,7 +112,27 @@ export async function readStoredInvoice(id: string) {
 
 export async function updateStoredInvoice(id: string, invoiceData: InvoiceExtraction) {
   const db = await getDatabase(); await ensureSchema(db);
-  await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify(invoiceData)]);
+  const existing = await db.query("SELECT invoice_data FROM uploaded_invoice_files WHERE id = $1 AND category = 'invoice'", [id]);
+  if (!existing.rows[0]) return false;
+  const previous = safeInvoiceData(existing.rows[0]["invoice_data"]);
+  const merged = {
+    ...previous,
+    ...invoiceData,
+    ...(previous?.vendorUpiId ? { vendorUpiId: previous.vendorUpiId } : {}),
+    ...(previous?.paid ? { paid: true, utr: previous.utr, paymentDate: previous.paymentDate } : {}),
+  };
+  await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify(merged)]);
+  return true;
+}
+
+export async function updateInvoicePayment(id: string, update: { vendorUpiId?: string; utr?: string; paymentDate?: string; paid?: boolean }) {
+  const db = await getDatabase(); await ensureSchema(db);
+  const existing = await db.query("SELECT invoice_data FROM uploaded_invoice_files WHERE id = $1 AND category = 'invoice'", [id]);
+  if (!existing.rows[0]) return false;
+  const current = safeInvoiceData(existing.rows[0]["invoice_data"]) ?? ({} as InvoiceExtraction);
+  const next = { ...current, ...update };
+  await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify(next)]);
+  return true;
 }
 
 export async function deleteStoredInvoice(id: string) {

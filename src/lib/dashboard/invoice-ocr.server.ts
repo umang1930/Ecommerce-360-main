@@ -46,8 +46,13 @@ async function extractEmbeddedText(pdf: PDFDocumentProxy) {
 
 async function recognizeImage(worker: TesseractWorker, bytes: Uint8Array) {
   const image = await loadImage(bytes);
-  const scale = Math.min(1, 2200 / Math.max(image.width, image.height, 1));
-  const canvas = createCanvas(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)));
+  // Small screenshots often contain invoice text only a few pixels high.
+  // Upscale those while keeping large phone photos within a practical limit.
+  const scale = Math.min(2.5, 2800 / Math.max(image.width, image.height, 1));
+  const canvas = createCanvas(
+    Math.max(1, Math.round(image.width * scale)),
+    Math.max(1, Math.round(image.height * scale)),
+  );
   const context = canvas.getContext("2d");
   context.fillStyle = "white";
   context.fillRect(0, 0, canvas.width, canvas.height);

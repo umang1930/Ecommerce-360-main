@@ -12,6 +12,9 @@ export interface InvoiceExtraction {
   accountHolder?: string | null;
   bankAccountNumber?: string | null;
   ifsc?: string | null;
+  vendorUpiId?: string | null;
+  utr?: string | null;
+  paymentDate?: string | null;
   amount?: number | null;
   paid: boolean;
   extraction: "complete" | "needs-review";
@@ -38,6 +41,7 @@ export function extractInvoiceMetadata(
   const { dueDate, reason } = extractDueDate(correctedText);
   const invoiceDate = extractInvoiceDate(correctedText);
   const contactEmail = correctedText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() ?? null;
+  const vendorUpiId = extractVendorUpiId(correctedText, contactEmail);
   const detectedVendorName = findVendorName(correctedText);
   const vendorName = preferEmailCompanyName(detectedVendorName, contactEmail);
   const vendorGstin = extractVendorGstin(correctedText);
@@ -67,6 +71,7 @@ export function extractInvoiceMetadata(
     vendorName,
     vendorGstin,
     contactEmail,
+    ...(vendorUpiId ? { vendorUpiId } : {}),
     bankName,
     accountHolder,
     bankAccountNumber,
@@ -85,6 +90,22 @@ export function extractInvoiceMetadata(
     extracted.reason = `OCR confidence is ${read.confidence}%, so the detected date may be unreliable. Check the OCR text before using its priority.`;
   else if (reason) extracted.reason = reason;
   return extracted;
+}
+
+function extractVendorUpiId(text: string, contactEmail: string | null) {
+  const candidates = [...text.matchAll(/[A-Z0-9._-]{2,256}\s*@\s*[A-Z0-9.-]{2,64}/gi)].map(
+    (match) => match[0].replace(/\s/g, ""),
+  );
+  const explicit = text
+    .match(/\b(?:UPI|VPA)\s*(?:ID)?\s*[:#-]?\s*([A-Z0-9._-]{2,256}\s*@\s*[A-Z0-9.-]{2,64})/i)?.[1]
+    ?.replace(/\s/g, "");
+  const isValid = (value: string) =>
+    /^[A-Z0-9._-]{2,256}@[A-Z0-9.-]{2,64}$/i.test(value) &&
+    value.toLowerCase() !== contactEmail &&
+    !/[.]{2}|^\.|\.$/.test(value);
+  if (explicit && isValid(explicit)) return explicit;
+  // An unlabelled address with a dotted domain is more likely an email address.
+  return candidates.find((value) => isValid(value) && !value.split("@")[1]?.includes(".")) ?? null;
 }
 
 function preferEmailCompanyName(vendorName: string | null, email: string | null) {
@@ -184,12 +205,14 @@ function findVendorName(text: string) {
       line
         .replace(/\s+/g, " ")
         .trim()
+        .replace(/^for\s+/i, "")
         .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9&(). -]+$/g, ""),
     )
     .filter((line) => {
       const compact = line.replace(/[^A-Za-z]/g, "").toLowerCase();
       const invoiceMark = /^(?:invoiceoriginalforrecipient|originalforrecipient|invoiceoriginalfordisupplier|originalfordisplay|duplicatefortransport|triplicatefortransporter|taxinvoice|invoice)$/.test(compact);
-      return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark;
+      const contactDetailLine = /\b(?:mobile|phone|email|e-?mail)\b|@/i.test(line);
+      return line.length >= 2 && line.length <= 80 && /[A-Za-z]/.test(line) && !ignored.test(line) && !invoiceMark && !contactDetailLine;
     });
   const businessNamePattern = /\b(?:enterprise|enterprises|industr(?:y|ies)|traders?|trading|packaging|solutions?|systems?|corporation|corp\.?|limited|ltd\.?|private|pvt\.?|company|exports?|imports?|manufactur(?:ing|ers?)|technolog(?:y|ies)|services?|associates?|foods?|textiles?|motors?)\b/i;
   const score = (line: string) => {
@@ -335,6 +358,8 @@ function extractInvoiceAmount(text: string) {
   // separate lines or slightly misread the word, so inspect all total-like rows
   // and choose the largest numeric total (excluding the subtotal).
   const explicitTotalLabels = [
+    /amount\s+payable/i,
+    /payable\s+amount/i,
     /grand\s*total/i,
     /invoice\s*total/i,
     /total\s*payable/i,

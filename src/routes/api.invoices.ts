@@ -4,8 +4,10 @@ import {
   listStoredInvoices,
   readStoredInvoice,
   saveStoredInvoice,
+  updateInvoicePayment,
   updateStoredInvoice,
 } from "@/lib/dashboard/invoice-storage.server";
+import { getDashboardSession } from "@/lib/dashboard/google-auth.server";
 import type { InvoiceExtraction } from "@/lib/dashboard/invoice-ocr";
 import { extractInvoiceOnServer } from "@/lib/dashboard/invoice-ocr.server";
 import { emailInvoiceInProcess } from "@/lib/dashboard/invoice-email.server";
@@ -24,6 +26,7 @@ export const Route = createFileRoute("/api/invoices")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         try {
           const url = new URL(request.url);
           const fileId = url.searchParams.get("file");
@@ -50,6 +53,7 @@ export const Route = createFileRoute("/api/invoices")({
         } catch (error) { return errorResponse(error); }
       },
       POST: async ({ request }) => {
+        if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         if (!sameOrigin(request)) return Response.json({ error: "Cross-origin upload rejected." }, { status: 403 });
         try {
           const form = await request.formData();
@@ -99,10 +103,23 @@ export const Route = createFileRoute("/api/invoices")({
         } catch (error) { return errorResponse(error); }
       },
       PATCH: async ({ request }) => {
+        if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         if (!sameOrigin(request)) return Response.json({ error: "Cross-origin update rejected." }, { status: 403 });
         try {
-          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown };
+          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown; vendorUpiId?: unknown; markPaid?: unknown; utr?: unknown };
           if (typeof body.id !== "string") return Response.json({ error: "Invoice ID is required." }, { status: 400 });
+          if (body.vendorUpiId !== undefined) {
+            const upiId = typeof body.vendorUpiId === "string" ? body.vendorUpiId.trim() : "";
+            if (upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return Response.json({ error: "Enter a valid UPI ID." }, { status: 400 });
+            const found = await updateInvoicePayment(body.id, { vendorUpiId: upiId });
+            return found ? Response.json({ ok: true }) : Response.json({ error: "Invoice not found." }, { status: 404 });
+          }
+          if (body.markPaid === true) {
+            const utr = typeof body.utr === "string" ? body.utr.trim() : "";
+            if (!/^[A-Za-z0-9-]{6,50}$/.test(utr)) return Response.json({ error: "Enter a valid UTR (6–50 letters, numbers, or hyphens)." }, { status: 400 });
+            const found = await updateInvoicePayment(body.id, { paid: true, utr, paymentDate: new Date().toISOString() });
+            return found ? Response.json({ ok: true }) : Response.json({ error: "Invoice not found." }, { status: 404 });
+          }
           if (body.retry === true) {
             const record = await readStoredInvoice(body.id);
             if (!record) return Response.json({ error: "Invoice not found." }, { status: 404 });
@@ -112,12 +129,11 @@ export const Route = createFileRoute("/api/invoices")({
             await updateStoredInvoice(body.id, invoiceData);
             return Response.json({ ok: true, invoiceData });
           }
-          if (!body.invoiceData || typeof body.invoiceData !== "object") return Response.json({ error: "Invoice metadata is required." }, { status: 400 });
-          await updateStoredInvoice(body.id, body.invoiceData as InvoiceExtraction);
-          return Response.json({ ok: true });
+          return Response.json({ error: "Unsupported invoice update." }, { status: 400 });
         } catch (error) { return errorResponse(error); }
       },
       DELETE: async ({ request }) => {
+        if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         if (!sameOrigin(request)) return Response.json({ error: "Cross-origin delete rejected." }, { status: 403 });
         try {
           const id = new URL(request.url).searchParams.get("id");
