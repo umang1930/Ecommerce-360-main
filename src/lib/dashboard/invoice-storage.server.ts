@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { neon } from "@neondatabase/serverless";
-import type { InvoiceExtraction } from "./invoice-ocr";
+import type { InvoiceExtraction, PaymentAttemptTrace } from "./invoice-ocr";
 
 type Row = Record<string, unknown>;
 type Result = { rows: Row[]; insertId?: number; affectedRows?: number };
@@ -125,13 +125,36 @@ export async function updateStoredInvoice(id: string, invoiceData: InvoiceExtrac
   return true;
 }
 
-export async function updateInvoicePayment(id: string, update: { vendorUpiId?: string; utr?: string; paymentDate?: string; paid?: boolean }) {
+export async function updateInvoicePayment(id: string, update: { vendorUpiId?: string; utr?: string; paymentDate?: string; paid?: boolean; paymentAttempts?: PaymentAttemptTrace[] }) {
   const db = await getDatabase(); await ensureSchema(db);
   const existing = await db.query("SELECT invoice_data FROM uploaded_invoice_files WHERE id = $1 AND category = 'invoice'", [id]);
   if (!existing.rows[0]) return false;
   const current = safeInvoiceData(existing.rows[0]["invoice_data"]) ?? ({} as InvoiceExtraction);
   const next = { ...current, ...update };
   await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify(next)]);
+  return true;
+}
+
+export async function recordInvoicePaymentAttempt(id: string, upiId: string, attempt: PaymentAttemptTrace) {
+  const db = await getDatabase(); await ensureSchema(db);
+  const existing = await db.query("SELECT invoice_data FROM uploaded_invoice_files WHERE id = $1 AND category = 'invoice'", [id]);
+  if (!existing.rows[0]) return false;
+  const current = safeInvoiceData(existing.rows[0]["invoice_data"]) ?? ({} as InvoiceExtraction);
+  const paymentAttempts = [...(current.paymentAttempts ?? []), attempt].slice(-20);
+  await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify({ ...current, vendorUpiId: upiId, paymentAttempts })]);
+  return true;
+}
+
+export async function markInvoicePaymentAttemptReturned(id: string, reference: string, returnedAt: string) {
+  const db = await getDatabase(); await ensureSchema(db);
+  const existing = await db.query("SELECT invoice_data FROM uploaded_invoice_files WHERE id = $1 AND category = 'invoice'", [id]);
+  if (!existing.rows[0]) return false;
+  const current = safeInvoiceData(existing.rows[0]["invoice_data"]);
+  if (!current?.paymentAttempts?.some((attempt) => attempt.reference === reference)) return false;
+  const paymentAttempts = current.paymentAttempts.map((attempt) => attempt.reference === reference
+    ? { ...attempt, status: "returned-from-app" as const, returnedAt }
+    : attempt);
+  await db.query("UPDATE uploaded_invoice_files SET invoice_data = $2 WHERE id = $1 AND category = 'invoice'", [id, JSON.stringify({ ...current, paymentAttempts })]);
   return true;
 }
 

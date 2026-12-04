@@ -21,6 +21,8 @@ import {
   saveInvoices,
   saveVendorUpiId,
   markInvoicePaid,
+  markPaymentAttemptReturned,
+  recordInvoicePaymentAttempt,
   updateInvoiceExtraction,
   type UploadedPdf,
 } from "@/lib/dashboard/uploaded-pdfs";
@@ -34,6 +36,7 @@ import { BrandLoader } from "./BrandLoader";
 const MAX_INVOICE_BYTES = 15 * 1024 * 1024;
 const HIGH_AMOUNT_THRESHOLD_KEY = "invoice-high-amount-threshold";
 const DEFAULT_HIGH_AMOUNT_THRESHOLD = 10_000;
+const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
 
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024
@@ -94,6 +97,37 @@ export function InvoiceCenter() {
     const savedThreshold = Number(window.localStorage.getItem(HIGH_AMOUNT_THRESHOLD_KEY));
     if (Number.isFinite(savedThreshold) && savedThreshold > 0) setAmountThreshold(savedThreshold);
     void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const notePaymentAppReturn = () => {
+      if (document.visibilityState !== "visible") return;
+      let pending: { invoiceId?: unknown; reference?: unknown } | undefined;
+      try {
+        const value = window.sessionStorage.getItem(PENDING_PAYMENT_ATTEMPT_KEY);
+        if (!value) return;
+        pending = JSON.parse(value) as { invoiceId?: unknown; reference?: unknown };
+        window.sessionStorage.removeItem(PENDING_PAYMENT_ATTEMPT_KEY);
+      } catch {
+        try { window.sessionStorage.removeItem(PENDING_PAYMENT_ATTEMPT_KEY); } catch { /* Storage may be disabled. */ }
+        return;
+      }
+      if (typeof pending.invoiceId !== "string" || typeof pending.reference !== "string") return;
+      const invoiceId = pending.invoiceId;
+      const reference = pending.reference;
+      void markPaymentAttemptReturned(invoiceId, reference)
+        .then(async () => {
+          await refresh();
+          setMessage(`Returned from the payment app. The payment result is not verified here. Trace reference: ${reference}`);
+        })
+        .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not update the payment trace."));
+    };
+    document.addEventListener("visibilitychange", notePaymentAppReturn);
+    window.addEventListener("pageshow", notePaymentAppReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", notePaymentAppReturn);
+      window.removeEventListener("pageshow", notePaymentAppReturn);
+    };
   }, [refresh]);
 
   const prioritizedInvoices = useMemo(
@@ -258,9 +292,37 @@ export function InvoiceCenter() {
     const amount = invoice.invoiceData?.amount;
     if (!Number.isFinite(amount) || (amount ?? 0) <= 0 || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return;
     if (!window.confirm(`Review payment details\n\nVendor: ${vendorName}\nUPI ID: ${upiId}\nAmount: ${formatMoney(amount!)}\n\nContinue to a UPI app? Review the request there and enter your UPI PIN only in that app.`)) return;
-    const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}` });
+    const reference = `E360-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    try {
+      window.sessionStorage.setItem(PENDING_PAYMENT_ATTEMPT_KEY, JSON.stringify({ invoiceId: invoice.id, reference }));
+    } catch { /* The attempt still launches if browser storage is unavailable. */ }
+    const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference);
+    const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}`, tr: reference });
+    setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
     window.location.href = `upi://pay?${params.toString()}`;
-    setMessage("UPI app launch requested. If no compatible app opens, copy the vendor UPI ID and amount into your UPI app manually. Returning here does not mark this invoice paid.");
+    void logAttempt.then(() => refresh()).catch((cause) => {
+      setError(cause instanceof Error ? `Payment handoff was requested, but its trace could not be saved: ${cause.message}` : "Payment handoff was requested, but its trace could not be saved.");
+    });
+  }
+
+  async function copyPaymentTrace(invoice: UploadedPdf) {
+    const attempt = invoice.invoiceData?.paymentAttempts?.at(-1);
+    if (!attempt) return;
+    const trace = [
+      `Invoice: ${invoice.name}`,
+      `Trace reference: ${attempt.reference}`,
+      `Attempt time: ${formatDate(attempt.attemptedAt)}`,
+      `Amount: ${formatMoney(attempt.amount)}`,
+      `UPI ID: ${attempt.maskedUpiId}`,
+      `Browser returned from payment app: ${attempt.returnedAt ? formatDate(attempt.returnedAt) : "Not detected"}`,
+      "Payment result: Not verified by the invoice app",
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(trace);
+      setMessage("Payment trace copied. Share it with your bank or UPI app support.");
+    } catch {
+      setMessage(trace);
+    }
   }
 
   async function markPaid(invoice: UploadedPdf) {
@@ -482,6 +544,7 @@ export function InvoiceCenter() {
                 invoice.invoiceData?.accountHolder || invoice.invoiceData?.bankAccountNumber || invoice.invoiceData?.ifsc ||
                 invoice.invoiceData?.contactEmail,
               );
+              const latestPaymentAttempt = invoice.invoiceData?.paymentAttempts?.at(-1);
               return (
                 <li key={invoice.id} className="px-5 py-4">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-5">
@@ -646,6 +709,15 @@ export function InvoiceCenter() {
                       {!invoice.invoiceData?.paid ? <Button type="button" size="sm" variant="outline" onClick={() => void markPaid(invoice)}>Mark paid with UTR</Button> : null}
                       {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc && !currentUpi(invoice).trim() ? <Button type="button" size="sm" variant="outline" onClick={() => void copyBankDetails(invoice)}>Copy bank details</Button> : null}
                     </div>
+                    {latestPaymentAttempt ? (
+                      <div className="mt-3 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-xs">
+                        <p className="font-semibold text-foreground">Last payment attempt trace</p>
+                        <p className="mt-1 break-all text-muted-foreground">App reference: <span className="font-medium text-foreground">{latestPaymentAttempt.reference}</span></p>
+                        <p className="mt-0.5 text-muted-foreground">{formatDate(latestPaymentAttempt.attemptedAt)} · {formatMoney(latestPaymentAttempt.amount)} · UPI {latestPaymentAttempt.maskedUpiId}</p>
+                        <p className="mt-0.5 text-muted-foreground">{latestPaymentAttempt.returnedAt ? `Returned from payment app at ${formatDate(latestPaymentAttempt.returnedAt)}` : "Payment app return not detected"}. Payment outcome is not available to this app.</p>
+                        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void copyPaymentTrace(invoice)}>Copy trace for bank support</Button>
+                      </div>
+                    ) : null}
                     {invoice.invoiceData?.paid ? <p className="mt-2 text-xs font-medium text-emerald-700">Recorded paid{invoice.invoiceData.paymentDate ? ` on ${formatDate(invoice.invoiceData.paymentDate)}` : ""}{invoice.invoiceData.utr ? ` · UTR ${invoice.invoiceData.utr}` : ""}</p> : null}
                     {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <p className="mt-2 text-xs text-muted-foreground">Bank account and IFSC are not used in a UPI-ID payment intent. Enter copied details manually in your banking app, or connect an approved payout API for automated bank transfers.</p> : null}
                     <p className="mt-2 text-xs text-muted-foreground">UPI app opening depends on device and browser support. Review recipient and amount in the app, and enter your UPI PIN only there. Never share your PIN, OTP, or banking password here.</p>

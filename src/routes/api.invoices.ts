@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   deleteStoredInvoice,
   listStoredInvoices,
+  markInvoicePaymentAttemptReturned,
+  recordInvoicePaymentAttempt,
   readStoredInvoice,
   saveStoredInvoice,
   updateInvoicePayment,
@@ -106,8 +108,34 @@ export const Route = createFileRoute("/api/invoices")({
         if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         if (!sameOrigin(request)) return Response.json({ error: "Cross-origin update rejected." }, { status: 403 });
         try {
-          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown; vendorUpiId?: unknown; markPaid?: unknown; utr?: unknown };
+          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown; vendorUpiId?: unknown; markPaid?: unknown; utr?: unknown; paymentAttempt?: unknown; paymentAttemptReturned?: unknown; reference?: unknown; amount?: unknown };
           if (typeof body.id !== "string") return Response.json({ error: "Invoice ID is required." }, { status: 400 });
+          if (body.paymentAttempt === true) {
+            const upiId = typeof body.vendorUpiId === "string" ? body.vendorUpiId.trim() : "";
+            const amount = typeof body.amount === "number" ? body.amount : Number.NaN;
+            if (!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId) || !Number.isFinite(amount) || amount <= 0) {
+              return Response.json({ error: "A valid UPI ID and positive amount are required to record this attempt." }, { status: 400 });
+            }
+            const localPart = upiId.split("@")[0] ?? "";
+            const maskedLocalPart = localPart.length <= 2
+              ? `${localPart.slice(0, 1)}*`
+              : localPart.length <= 4
+                ? `${localPart.slice(0, 1)}${"*".repeat(localPart.length - 2)}${localPart.slice(-1)}`
+                : `${localPart.slice(0, 2)}${"*".repeat(Math.min(8, localPart.length - 4))}${localPart.slice(-2)}`;
+            const maskedUpiId = `${maskedLocalPart}@${upiId.split("@")[1] ?? ""}`;
+            const reference = typeof body.reference === "string" ? body.reference : "";
+            if (!/^E360-[A-Z0-9-]{10,40}$/.test(reference)) return Response.json({ error: "A valid app trace reference is required." }, { status: 400 });
+            const attempt = { reference, attemptedAt: new Date().toISOString(), amount, maskedUpiId, status: "handoff-requested" as const };
+            const found = await recordInvoicePaymentAttempt(body.id, upiId, attempt);
+            return found ? Response.json({ ok: true, attempt }) : Response.json({ error: "Invoice not found." }, { status: 404 });
+          }
+          if (body.paymentAttemptReturned === true) {
+            if (typeof body.reference !== "string" || !/^E360-[A-Z0-9-]{10,40}$/.test(body.reference)) {
+              return Response.json({ error: "A valid payment attempt reference is required." }, { status: 400 });
+            }
+            const found = await markInvoicePaymentAttemptReturned(body.id, body.reference, new Date().toISOString());
+            return found ? Response.json({ ok: true }) : Response.json({ error: "Payment attempt not found." }, { status: 404 });
+          }
           if (body.vendorUpiId !== undefined) {
             const upiId = typeof body.vendorUpiId === "string" ? body.vendorUpiId.trim() : "";
             if (upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return Response.json({ error: "Enter a valid UPI ID." }, { status: 400 });

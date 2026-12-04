@@ -1,4 +1,4 @@
-import type { InvoiceExtraction } from "./invoice-ocr";
+import type { InvoiceExtraction, PaymentAttemptTrace } from "./invoice-ocr";
 
 const LEGACY_DATABASE_NAME = "ecommerce360-uploaded-pdfs";
 const LEGACY_STORE_NAME = "pdfs";
@@ -105,6 +105,24 @@ export async function saveVendorUpiId(id: string, vendorUpiId: string): Promise<
 
 export async function markInvoicePaid(id: string, utr: string): Promise<void> {
   await api<{ ok: true }>("/api/invoices", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, markPaid: true, utr }) });
+}
+
+export async function recordInvoicePaymentAttempt(id: string, vendorUpiId: string, amount: number, reference: string): Promise<PaymentAttemptTrace> {
+  const result = await api<{ ok: true; attempt: PaymentAttemptTrace }>("/api/invoices", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, paymentAttempt: true, vendorUpiId, amount, reference }),
+    keepalive: true,
+  });
+  return result.attempt;
+}
+
+export async function markPaymentAttemptReturned(id: string, reference: string): Promise<void> {
+  await api<{ ok: true }>("/api/invoices", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, paymentAttemptReturned: true, reference }),
+  });
 }
 
 export async function getUploadedPdf(id: string): Promise<Blob> {

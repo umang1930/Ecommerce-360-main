@@ -2,6 +2,15 @@
 export type InvoicePriority =
   "vendor-priority" | "overdue" | "due-soon" | "high-amount" | "needs-review" | "upcoming" | "paid";
 
+export interface PaymentAttemptTrace {
+  reference: string;
+  attemptedAt: string;
+  amount: number;
+  maskedUpiId: string;
+  status: "handoff-requested" | "returned-from-app";
+  returnedAt?: string;
+}
+
 export interface InvoiceExtraction {
   dueDate: string | null;
   invoiceDate?: string | null;
@@ -15,6 +24,7 @@ export interface InvoiceExtraction {
   vendorUpiId?: string | null;
   utr?: string | null;
   paymentDate?: string | null;
+  paymentAttempts?: PaymentAttemptTrace[];
   amount?: number | null;
   paid: boolean;
   extraction: "complete" | "needs-review";
