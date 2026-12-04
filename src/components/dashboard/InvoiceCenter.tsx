@@ -139,25 +139,25 @@ export function InvoiceCenter() {
             getInvoicePriority(invoice.invoiceData, amountThreshold) === statusFilter,
         )
         .sort((left, right) => {
-        const leftPriority = getInvoicePriority(left.invoiceData, amountThreshold);
-        const rightPriority = getInvoicePriority(right.invoiceData, amountThreshold);
-        const priorityDifference = priorityOrder(leftPriority) - priorityOrder(rightPriority);
-        if (priorityDifference !== 0) return priorityDifference;
-        if (left.invoiceData?.dueDate && right.invoiceData?.dueDate) {
-          const dueDateDifference = left.invoiceData.dueDate.localeCompare(
-            right.invoiceData.dueDate,
-          );
-          if (dueDateDifference !== 0) return dueDateDifference;
-        }
-        if (leftPriority === "high-amount")
-          return (right.invoiceData?.amount ?? 0) - (left.invoiceData?.amount ?? 0);
-        if (left.invoiceData?.invoiceDate && right.invoiceData?.invoiceDate) {
-          const invoiceDateDifference = left.invoiceData.invoiceDate.localeCompare(
-            right.invoiceData.invoiceDate,
-          );
-          if (invoiceDateDifference !== 0) return invoiceDateDifference;
-        }
-        return right.uploadedAt.localeCompare(left.uploadedAt);
+          const leftPriority = getInvoicePriority(left.invoiceData, amountThreshold);
+          const rightPriority = getInvoicePriority(right.invoiceData, amountThreshold);
+          const priorityDifference = priorityOrder(leftPriority) - priorityOrder(rightPriority);
+          if (priorityDifference !== 0) return priorityDifference;
+          if (left.invoiceData?.dueDate && right.invoiceData?.dueDate) {
+            const dueDateDifference = left.invoiceData.dueDate.localeCompare(
+              right.invoiceData.dueDate,
+            );
+            if (dueDateDifference !== 0) return dueDateDifference;
+          }
+          if (leftPriority === "high-amount")
+            return (right.invoiceData?.amount ?? 0) - (left.invoiceData?.amount ?? 0);
+          if (left.invoiceData?.invoiceDate && right.invoiceData?.invoiceDate) {
+            const invoiceDateDifference = left.invoiceData.invoiceDate.localeCompare(
+              right.invoiceData.invoiceDate,
+            );
+            if (invoiceDateDifference !== 0) return invoiceDateDifference;
+          }
+          return right.uploadedAt.localeCompare(left.uploadedAt);
         }),
     [invoices, amountThreshold, statusFilter],
   );
@@ -296,8 +296,37 @@ export function InvoiceCenter() {
     try {
       window.sessionStorage.setItem(PENDING_PAYMENT_ATTEMPT_KEY, JSON.stringify({ invoiceId: invoice.id, reference }));
     } catch { /* The attempt still launches if browser storage is unavailable. */ }
-    const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}`, tr: reference });
-    const paymentIntentUrl = `upi://pay?${params.toString()}`;
+    // const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}`, tr: reference });
+    // const params = new URLSearchParams({
+    //   pa: upiId,
+    //   pn: vendorName,
+    //   am: String(amount),
+    //   cu: "INR",
+    //   tn: `Invoice ${invoice.name}`,
+    //   tr: reference
+    // });
+    // const paymentIntentUrl = `upi://pay?${params.toString()}`;
+
+const params = {
+  pa: upiId.trim(),
+  pn: vendorName.trim(),
+  am: Number(amount).toFixed(2),
+  cu: "INR",
+  tn: "Invoice Payment",
+  tr: reference,
+};
+
+const query = Object.entries(params)
+  .map(
+    ([key, value]) =>
+      `${key}=${encodeURIComponent(value)}`
+  )
+  .join("&");
+
+const paymentIntentUrl = `upi://pay?${query}`;
+
+console.log("UPI Payment URL:", paymentIntentUrl);
+
     const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference, paymentIntentUrl);
     setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
     window.location.href = paymentIntentUrl;
@@ -600,8 +629,8 @@ export function InvoiceCenter() {
                             <span>
                               {invoice.invoiceData?.dueDate
                                 ? new Date(
-                                    `${invoice.invoiceData.dueDate}T00:00:00`,
-                                  ).toLocaleDateString("en-IN")
+                                  `${invoice.invoiceData.dueDate}T00:00:00`,
+                                ).toLocaleDateString("en-IN")
                                 : "Not found"}
                             </span>
                           </span>
@@ -610,8 +639,8 @@ export function InvoiceCenter() {
                             <span>
                               {invoice.invoiceData?.invoiceDate
                                 ? new Date(
-                                    `${invoice.invoiceData.invoiceDate}T00:00:00`,
-                                  ).toLocaleDateString("en-IN")
+                                  `${invoice.invoiceData.invoiceDate}T00:00:00`,
+                                ).toLocaleDateString("en-IN")
                                 : "Not found"}
                             </span>
                           </span>
@@ -619,7 +648,7 @@ export function InvoiceCenter() {
                             Amount:{" "}
                             <span className="font-semibold">
                               {invoice.invoiceData?.amount !== null &&
-                              invoice.invoiceData?.amount !== undefined
+                                invoice.invoiceData?.amount !== undefined
                                 ? formatMoney(invoice.invoiceData.amount)
                                 : "Not found"}
                             </span>
