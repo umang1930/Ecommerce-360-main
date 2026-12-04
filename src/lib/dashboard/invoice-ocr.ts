@@ -9,6 +9,7 @@ export interface PaymentAttemptTrace {
   maskedUpiId: string;
   status: "handoff-requested" | "returned-from-app";
   returnedAt?: string;
+  paymentIntentUrl?: string;
 }
 
 export interface InvoiceExtraction {

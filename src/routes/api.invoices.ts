@@ -108,7 +108,7 @@ export const Route = createFileRoute("/api/invoices")({
         if (!getDashboardSession(request)) return Response.json({ error: "Sign in to access invoices." }, { status: 401 });
         if (!sameOrigin(request)) return Response.json({ error: "Cross-origin update rejected." }, { status: 403 });
         try {
-          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown; vendorUpiId?: unknown; markPaid?: unknown; utr?: unknown; paymentAttempt?: unknown; paymentAttemptReturned?: unknown; reference?: unknown; amount?: unknown };
+          const body = await request.json() as { id?: unknown; retry?: unknown; invoiceData?: unknown; vendorUpiId?: unknown; markPaid?: unknown; utr?: unknown; paymentAttempt?: unknown; paymentAttemptReturned?: unknown; reference?: unknown; amount?: unknown; paymentIntentUrl?: unknown };
           if (typeof body.id !== "string") return Response.json({ error: "Invoice ID is required." }, { status: 400 });
           if (body.paymentAttempt === true) {
             const upiId = typeof body.vendorUpiId === "string" ? body.vendorUpiId.trim() : "";
@@ -125,7 +125,17 @@ export const Route = createFileRoute("/api/invoices")({
             const maskedUpiId = `${maskedLocalPart}@${upiId.split("@")[1] ?? ""}`;
             const reference = typeof body.reference === "string" ? body.reference : "";
             if (!/^E360-[A-Z0-9-]{10,40}$/.test(reference)) return Response.json({ error: "A valid app trace reference is required." }, { status: 400 });
-            const attempt = { reference, attemptedAt: new Date().toISOString(), amount, maskedUpiId, status: "handoff-requested" as const };
+            let paymentIntentUrl: string | undefined;
+            if (typeof body.paymentIntentUrl === "string") {
+              try {
+                const intent = new URL(body.paymentIntentUrl);
+                if (intent.protocol !== "upi:" || intent.hostname !== "pay" || intent.searchParams.get("pa") !== upiId || intent.searchParams.get("am") !== String(amount) || intent.searchParams.get("tr") !== reference) {
+                  return Response.json({ error: "Payment intent URL does not match this attempt." }, { status: 400 });
+                }
+                paymentIntentUrl = intent.href;
+              } catch { return Response.json({ error: "A valid UPI payment intent URL is required." }, { status: 400 }); }
+            }
+            const attempt = { reference, attemptedAt: new Date().toISOString(), amount, maskedUpiId, status: "handoff-requested" as const, ...(paymentIntentUrl ? { paymentIntentUrl } : {}) };
             const found = await recordInvoicePaymentAttempt(body.id, upiId, attempt);
             return found ? Response.json({ ok: true, attempt }) : Response.json({ error: "Invoice not found." }, { status: 404 });
           }

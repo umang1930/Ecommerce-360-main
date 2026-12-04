@@ -296,10 +296,11 @@ export function InvoiceCenter() {
     try {
       window.sessionStorage.setItem(PENDING_PAYMENT_ATTEMPT_KEY, JSON.stringify({ invoiceId: invoice.id, reference }));
     } catch { /* The attempt still launches if browser storage is unavailable. */ }
-    const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference);
     const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}`, tr: reference });
+    const paymentIntentUrl = `upi://pay?${params.toString()}`;
+    const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference, paymentIntentUrl);
     setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
-    window.location.href = `upi://pay?${params.toString()}`;
+    window.location.href = paymentIntentUrl;
     void logAttempt.then(() => refresh()).catch((cause) => {
       setError(cause instanceof Error ? `Payment handoff was requested, but its trace could not be saved: ${cause.message}` : "Payment handoff was requested, but its trace could not be saved.");
     });
@@ -314,6 +315,7 @@ export function InvoiceCenter() {
       `Attempt time: ${formatDate(attempt.attemptedAt)}`,
       `Amount: ${formatMoney(attempt.amount)}`,
       `UPI ID: ${attempt.maskedUpiId}`,
+      ...(attempt.paymentIntentUrl ? [`UPI payment intent URL: ${attempt.paymentIntentUrl}`] : []),
       `Browser returned from payment app: ${attempt.returnedAt ? formatDate(attempt.returnedAt) : "Not detected"}`,
       "Payment result: Not verified by the invoice app",
     ].join("\n");
@@ -714,6 +716,7 @@ export function InvoiceCenter() {
                         <p className="font-semibold text-foreground">Last payment attempt trace</p>
                         <p className="mt-1 break-all text-muted-foreground">App reference: <span className="font-medium text-foreground">{latestPaymentAttempt.reference}</span></p>
                         <p className="mt-0.5 text-muted-foreground">{formatDate(latestPaymentAttempt.attemptedAt)} · {formatMoney(latestPaymentAttempt.amount)} · UPI {latestPaymentAttempt.maskedUpiId}</p>
+                        {latestPaymentAttempt.paymentIntentUrl ? <p className="mt-1 break-all text-muted-foreground">UPI intent URL: <span className="font-mono text-[11px] text-foreground">{latestPaymentAttempt.paymentIntentUrl}</span></p> : null}
                         <p className="mt-0.5 text-muted-foreground">{latestPaymentAttempt.returnedAt ? `Returned from payment app at ${formatDate(latestPaymentAttempt.returnedAt)}` : "Payment app return not detected"}. Payment outcome is not available to this app.</p>
                         <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void copyPaymentTrace(invoice)}>Copy trace for bank support</Button>
                       </div>

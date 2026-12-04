@@ -107,11 +107,11 @@ export async function markInvoicePaid(id: string, utr: string): Promise<void> {
   await api<{ ok: true }>("/api/invoices", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, markPaid: true, utr }) });
 }
 
-export async function recordInvoicePaymentAttempt(id: string, vendorUpiId: string, amount: number, reference: string): Promise<PaymentAttemptTrace> {
+export async function recordInvoicePaymentAttempt(id: string, vendorUpiId: string, amount: number, reference: string, paymentIntentUrl: string): Promise<PaymentAttemptTrace> {
   const result = await api<{ ok: true; attempt: PaymentAttemptTrace }>("/api/invoices", {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ id, paymentAttempt: true, vendorUpiId, amount, reference }),
+    body: JSON.stringify({ id, paymentAttempt: true, vendorUpiId, amount, reference, paymentIntentUrl }),
     keepalive: true,
   });
   return result.attempt;
