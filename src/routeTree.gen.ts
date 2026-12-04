@@ -14,6 +14,7 @@ import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as DownloadHistoryRouteImport } from './routes/download-history'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ManualPaymentRouteImport } from './routes/manual-payment'
 import { Route as ProductDetailRouteImport } from './routes/product-detail'
 import { Route as ProductPerformanceRouteImport } from './routes/product-performance'
 import { Route as SkuMappingRouteImport } from './routes/sku-mapping'
@@ -52,6 +53,11 @@ const InvoicesRoute = InvoicesRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManualPaymentRoute = ManualPaymentRouteImport.update({
+  id: '/manual-payment',
+  path: '/manual-payment',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProductDetailRoute = ProductDetailRouteImport.update({
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/download-history': typeof DownloadHistoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
+  '/manual-payment': typeof ManualPaymentRoute
   '/product-detail': typeof ProductDetailRoute
   '/product-performance': typeof ProductPerformanceRoute
   '/sku-mapping': typeof SkuMappingRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/download-history': typeof DownloadHistoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
+  '/manual-payment': typeof ManualPaymentRoute
   '/product-detail': typeof ProductDetailRoute
   '/product-performance': typeof ProductPerformanceRoute
   '/sku-mapping': typeof SkuMappingRoute
@@ -174,6 +182,7 @@ export interface FileRoutesById {
   '/download-history': typeof DownloadHistoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
+  '/manual-payment': typeof ManualPaymentRoute
   '/product-detail': typeof ProductDetailRoute
   '/product-performance': typeof ProductPerformanceRoute
   '/sku-mapping': typeof SkuMappingRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/download-history'
     | '/invoices'
     | '/login'
+    | '/manual-payment'
     | '/product-detail'
     | '/product-performance'
     | '/sku-mapping'
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/download-history'
     | '/invoices'
     | '/login'
+    | '/manual-payment'
     | '/product-detail'
     | '/product-performance'
     | '/sku-mapping'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/download-history'
     | '/invoices'
     | '/login'
+    | '/manual-payment'
     | '/product-detail'
     | '/product-performance'
     | '/sku-mapping'
@@ -261,6 +273,7 @@ export interface RootRouteChildren {
   DownloadHistoryRoute: typeof DownloadHistoryRoute
   InvoicesRoute: typeof InvoicesRoute
   LoginRoute: typeof LoginRoute
+  ManualPaymentRoute: typeof ManualPaymentRoute
   ProductDetailRoute: typeof ProductDetailRoute
   ProductPerformanceRoute: typeof ProductPerformanceRoute
   SkuMappingRoute: typeof SkuMappingRoute
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/manual-payment': {
+      id: '/manual-payment'
+      path: '/manual-payment'
+      fullPath: '/manual-payment'
+      preLoaderRoute: typeof ManualPaymentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/product-detail': {
@@ -432,6 +452,7 @@ const rootRouteChildren: RootRouteChildren = {
   DownloadHistoryRoute: DownloadHistoryRoute,
   InvoicesRoute: InvoicesRoute,
   LoginRoute: LoginRoute,
+  ManualPaymentRoute: ManualPaymentRoute,
   ProductDetailRoute: ProductDetailRoute,
   ProductPerformanceRoute: ProductPerformanceRoute,
   SkuMappingRoute: SkuMappingRoute,

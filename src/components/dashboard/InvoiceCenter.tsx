@@ -448,6 +448,19 @@ export function InvoiceCenter() {
         </div>
       </section>
 
+      <section aria-labelledby="manual-upi-test-title" className="card-surface flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 id="manual-upi-test-title" className="text-sm font-semibold text-foreground">Manual UPI payment test</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Test recipient: umangshrimali2001-2@okaxis · Amount: ₹3.00. Opens your installed UPI app; verify the details there before paying.</p>
+        </div>
+        <a
+          href="upi://pay?pa=umangshrimali2001-2@okaxis&pn=Receiver&am=3.00&cu=INR"
+          className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          Pay ₹3 test
+        </a>
+      </section>
+
       <section aria-label="Invoice summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <article className="card-surface flex items-center gap-3 px-4 py-3.5">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
