@@ -10,10 +10,38 @@ export const Route = createFileRoute("/manual-payment")({ component: ManualPayme
 function ManualPaymentPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const [upiId, setUpiId] = useState("");
+  const [accountHolder, setAccountHolder] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [confirmAccountNumber, setConfirmAccountNumber] = useState("");
+  const [ifsc, setIfsc] = useState("");
+  const [amount, setAmount] = useState("3.00");
+  const [bankMessage, setBankMessage] = useState("");
   const paymentUrl = useMemo(() => {
     const params = new URLSearchParams({ pa: upiId.trim(), pn: "Receiver", am: "3.00", cu: "INR" });
     return `upi://pay?${params.toString()}`;
   }, [upiId]);
+  const bankDetailsValid = accountHolder.trim().length > 0
+    && /^\d{6,20}$/.test(accountNumber.trim())
+    && accountNumber.trim() === confirmAccountNumber.trim()
+    && /^[A-Z]{4}0[A-Z0-9]{6}$/i.test(ifsc.trim())
+    && Number.isFinite(Number(amount)) && Number(amount) > 0;
+
+  function openPaytmWithBankDetails() {
+    if (!bankDetailsValid) return;
+    const details = [
+      "Bank transfer details (verify before paying)",
+      `Account holder: ${accountHolder.trim()}`,
+      `Account number: ${accountNumber.trim()}`,
+      `IFSC: ${ifsc.trim().toUpperCase()}`,
+      `Amount: ₹${Number(amount).toFixed(2)}`,
+    ].join("\n");
+    void navigator.clipboard.writeText(details).then(() => {
+      setBankMessage("Details copied. In Paytm, choose To Bank Account and enter them manually. Verify the beneficiary and amount before paying.");
+    }).catch(() => {
+      setBankMessage("Clipboard access failed. Use the entered details to manually fill Paytm’s To Bank Account form, then verify the beneficiary and amount.");
+    });
+    window.location.href = "paytmmp://pay";
+  }
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) window.location.assign("/login?next=%2Fmanual-payment");
@@ -62,6 +90,34 @@ function ManualPaymentPage() {
             <p className="mt-3 text-xs text-muted-foreground">
               This is only a UPI app handoff test. The dashboard cannot verify the result or mark an invoice paid. Use an UPI ID you control for testing.
             </p>
+          </section>
+          <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+            <h2 className="text-base font-semibold text-foreground">Bank account transfer via Paytm</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Enter the recipient’s bank details. Paytm does not accept these details through a prefilled payment link, so they will be copied for you to enter in the app.
+            </p>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium text-foreground sm:col-span-2">Account holder name
+                <input value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              </label>
+              <label className="text-sm font-medium text-foreground">Account number
+                <input inputMode="numeric" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, ""))} autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              </label>
+              <label className="text-sm font-medium text-foreground">Confirm account number
+                <input inputMode="numeric" value={confirmAccountNumber} onChange={(event) => setConfirmAccountNumber(event.target.value.replace(/\D/g, ""))} autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              </label>
+              <label className="text-sm font-medium text-foreground">IFSC
+                <input value={ifsc} onChange={(event) => setIfsc(event.target.value.toUpperCase())} autoComplete="off" maxLength={11} placeholder="ABCD0123456" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              </label>
+              <label className="text-sm font-medium text-foreground">Amount (INR)
+                <input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              </label>
+            </div>
+            <button type="button" disabled={!bankDetailsValid} onClick={openPaytmWithBankDetails} className={`mt-4 inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors ${bankDetailsValid ? "bg-primary text-primary-foreground hover:bg-primary/90" : "cursor-not-allowed bg-muted text-muted-foreground"}`}>
+              Copy details and open Paytm
+            </button>
+            {bankMessage ? <p role="status" className="mt-3 text-xs text-muted-foreground">{bankMessage}</p> : null}
+            <p className="mt-3 text-xs text-muted-foreground">The app handoff only attempts to open Paytm; it does not prefill or initiate a transfer, and this dashboard cannot verify payment. Enter your UPI PIN only in Paytm.</p>
           </section>
         </main>
       </div>
