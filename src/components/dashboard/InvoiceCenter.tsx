@@ -20,7 +20,6 @@ import {
   listInvoices,
   saveInvoices,
   saveVendorUpiId,
-  markInvoicePaid,
   markPaymentAttemptReturned,
   recordInvoicePaymentAttempt,
   updateInvoiceExtraction,
@@ -356,28 +355,22 @@ console.log("UPI Payment URL:", paymentIntentUrl);
     }
   }
 
-  async function markPaid(invoice: UploadedPdf) {
-    if (!window.confirm("Confirm that you completed this transfer successfully before recording it as paid.")) return;
-    const utr = window.prompt("Enter the transaction reference (UTR) for this successful transfer:");
-    if (utr === null) return;
-    try {
-      await markInvoicePaid(invoice.id, utr);
-      await refresh();
-      setMessage("Invoice marked paid with the UTR and payment date you provided.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not record the payment."); }
-  }
-
-  async function copyBankDetails(invoice: UploadedPdf) {
+  function copyBankDetailsAndOpenPaytm(invoice: UploadedPdf) {
     const data = invoice.invoiceData;
-    const details = [`Vendor: ${data?.vendorName ?? ""}`, `Bank: ${data?.bankName ?? ""}`, `Account holder: ${data?.accountHolder ?? ""}`, `Account number: ${data?.bankAccountNumber ?? ""}`, `IFSC: ${data?.ifsc ?? ""}`].filter((line) => !line.endsWith(": ")).join("\n");
-    try { await navigator.clipboard.writeText(details); setMessage("Bank details copied. Enter them manually in your banking or UPI app; no bank transfer was initiated."); }
-    catch { setMessage(details); }
-  }
-
-  async function copyUpiDetails(invoice: UploadedPdf, vendorName: string) {
-    const details = `Vendor: ${vendorName}\nUPI ID: ${currentUpi(invoice).trim()}\nAmount: ${formatMoney(invoice.invoiceData?.amount ?? 0)}`;
-    try { await navigator.clipboard.writeText(details); setMessage("Payment details copied. Open your UPI app and enter them manually, then review the recipient and amount there."); }
-    catch { setMessage(details); }
+    if (!data?.bankAccountNumber || !data.ifsc) return;
+    const details = [
+      `Vendor: ${data.vendorName ?? ""}`,
+      `Bank: ${data.bankName ?? ""}`,
+      `Account holder: ${data.accountHolder ?? ""}`,
+      `Account number: ${data.bankAccountNumber}`,
+      `IFSC: ${data.ifsc}`,
+      ...(Number.isFinite(data.amount) && (data.amount ?? 0) > 0 ? [`Amount: ${formatMoney(data.amount!)}`] : []),
+    ].filter((line) => !line.endsWith(": ")).join("\n");
+    void navigator.clipboard.writeText(details).then(
+      () => setMessage("Bank details copied. In Paytm, choose To Bank Account and verify the details before paying."),
+      () => setMessage("Clipboard access failed. Enter the bank details shown above manually in Paytm and verify them before paying."),
+    );
+    window.location.href = "paytmmp://pay";
   }
 
   const priorityLabels: Record<InvoicePriority, string> = {
@@ -744,14 +737,11 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                     <p className="text-sm font-semibold text-foreground">Manual vendor payment</p>
                     <p className="mt-1 text-xs text-muted-foreground">Invoice amount: {invoice.invoiceData?.amount && invoice.invoiceData.amount > 0 ? formatMoney(invoice.invoiceData.amount) : "Not available"}. No payment provider or transfer verification is connected.</p>
                     <label className="mt-3 block max-w-md text-xs font-medium text-foreground">Vendor UPI ID
-                      <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+                      <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} onBlur={() => void saveUpi(invoice)} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
                     </label>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={() => void saveUpi(invoice)}>Save UPI ID</Button>
-                      {Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0 && /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim()) ? <Button type="button" size="sm" variant="outline" onClick={() => void copyUpiDetails(invoice, vendorName ?? "Vendor")}>Copy payment details</Button> : null}
                       <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
-                      {!invoice.invoiceData?.paid ? <Button type="button" size="sm" variant="outline" onClick={() => void markPaid(invoice)}>Mark paid with UTR</Button> : null}
-                      {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc && !currentUpi(invoice).trim() ? <Button type="button" size="sm" variant="outline" onClick={() => void copyBankDetails(invoice)}>Copy bank details</Button> : null}
+                      {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <Button type="button" size="sm" variant="outline" onClick={() => copyBankDetailsAndOpenPaytm(invoice)}>Copy account number and open Paytm</Button> : null}
                     </div>
                     {latestPaymentAttempt ? (
                       <div className="mt-3 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-xs">
@@ -763,9 +753,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                         <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void copyPaymentTrace(invoice)}>Copy trace for bank support</Button>
                       </div>
                     ) : null}
-                    {invoice.invoiceData?.paid ? <p className="mt-2 text-xs font-medium text-emerald-700">Recorded paid{invoice.invoiceData.paymentDate ? ` on ${formatDate(invoice.invoiceData.paymentDate)}` : ""}{invoice.invoiceData.utr ? ` · UTR ${invoice.invoiceData.utr}` : ""}</p> : null}
-                    {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <p className="mt-2 text-xs text-muted-foreground">Bank account and IFSC are not used in a UPI-ID payment intent. Enter copied details manually in your banking app, or connect an approved payout API for automated bank transfers.</p> : null}
-                    <p className="mt-2 text-xs text-muted-foreground">UPI app opening depends on device and browser support. Review recipient and amount in the app, and enter your UPI PIN only there. Never share your PIN, OTP, or banking password here.</p>
+                    <p className="mt-2 text-xs text-muted-foreground">The Paytm handoff does not prefill or confirm a bank transfer. In Paytm, choose To Bank Account and verify the beneficiary and amount before paying. Enter your UPI PIN only in Paytm.</p>
                   </div>
                 </li>
               );
