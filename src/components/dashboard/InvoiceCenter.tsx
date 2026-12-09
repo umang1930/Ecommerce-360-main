@@ -33,6 +33,7 @@ import {
 import { BrandLoader } from "./BrandLoader";
 
 const MAX_INVOICE_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024;
 const HIGH_AMOUNT_THRESHOLD_KEY = "invoice-high-amount-threshold";
 const DEFAULT_HIGH_AMOUNT_THRESHOLD = 10_000;
 const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
@@ -53,6 +54,45 @@ function formatMoney(value: number) {
     currency: "INR",
     maximumFractionDigits: 2,
   }).format(value);
+}
+
+async function compressInvoicePhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.size <= MAX_IMAGE_UPLOAD_BYTES) return file;
+
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error(`Could not prepare ${file.name} for upload. Please retake the photo or choose a JPEG/PNG image.`);
+  }
+
+  try {
+    const qualities = [0.86, 0.78, 0.7, 0.62];
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      const maxDimension = 2200 * Math.pow(0.84, attempt);
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Photo compression is not supported by this browser.");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of qualities) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (blob && blob.size <= MAX_IMAGE_UPLOAD_BYTES) {
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "invoice-photo";
+          return new File([blob], `${baseName}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+        }
+      }
+    }
+  } finally {
+    bitmap.close();
+  }
+
+  throw new Error(`Could not compress ${file.name} enough to upload. Please retake it at a lower resolution.`);
 }
 
 function invoiceDetailTone(priority: InvoicePriority) {
@@ -204,9 +244,13 @@ export function InvoiceCenter() {
 
     if (accepted.length) {
       setBusy(true);
-      setOcrProgress("Uploading invoice files for shared server reading…");
       try {
-        const emailSummary = await saveInvoices(accepted, (name) => setOcrProgress(`Reading ${name} on the server…`));
+        const prepared: File[] = [];
+        for (const file of accepted) {
+          setOcrProgress(file.type.startsWith("image/") && file.size > MAX_IMAGE_UPLOAD_BYTES ? `Compressing ${file.name} for upload…` : `Preparing ${file.name} for upload…`);
+          prepared.push(await compressInvoicePhoto(file));
+        }
+        const emailSummary = await saveInvoices(prepared, (name) => setOcrProgress(`Reading ${name} on the server…`));
         await refresh();
         setMessage(`${accepted.length} invoice file${accepted.length === 1 ? "" : "s"} uploaded. Email: ${emailSummary.sent} sent, ${emailSummary.skipped} skipped, ${emailSummary.failed} failed. Check the priority list for any that need review.`);
       } catch (cause) {
