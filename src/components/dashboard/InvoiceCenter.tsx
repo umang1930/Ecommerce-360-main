@@ -66,14 +66,16 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
   }, [amount, paymentUrl, validUpiId]);
 
   return (
-    <aside className="flex min-h-52 flex-col items-center justify-center rounded-lg border border-border bg-card p-3 text-center">
+    <aside className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-sm">
       {qrDataUrl ? (
         <>
+          <p className="mb-3 text-xs font-semibold text-foreground">Scan to pay {formatMoney(amount)}</p>
           <a href={googlePayUrl} aria-label={`Open Google Pay to pay ${upiId} ₹${amount.toFixed(2)}`} title="Open in Google Pay" className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
             <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
           </a>
-          <p className="mt-2 text-xs font-medium text-foreground">Click to open Google Pay · Scan to pay ₹{amount.toFixed(2)}</p>
-          <p className="mt-1 max-w-48 break-all text-[11px] text-muted-foreground">{upiId}</p>
+          <p className="mt-2 max-w-48 break-all text-[11px] text-muted-foreground">Pay to {upiId}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Scan with your phone, or open a payment app below.</p>
+          <a href={googlePayUrl} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay</a>
           <a href={paymentUrl} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Use another UPI app</a>
         </>
       ) : (
@@ -423,45 +425,6 @@ console.log("UPI Payment URL:", paymentIntentUrl);
     });
   }
 
-  async function copyPaymentTrace(invoice: UploadedPdf) {
-    const attempt = invoice.invoiceData?.paymentAttempts?.at(-1);
-    if (!attempt) return;
-    const trace = [
-      `Invoice: ${invoice.name}`,
-      `Trace reference: ${attempt.reference}`,
-      `Attempt time: ${formatDate(attempt.attemptedAt)}`,
-      `Amount: ${formatMoney(attempt.amount)}`,
-      `UPI ID: ${attempt.maskedUpiId}`,
-      ...(attempt.paymentIntentUrl ? [`UPI payment intent URL: ${attempt.paymentIntentUrl}`] : []),
-      `Browser returned from payment app: ${attempt.returnedAt ? formatDate(attempt.returnedAt) : "Not detected"}`,
-      "Payment result: Not verified by the invoice app",
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(trace);
-      setMessage("Payment trace copied. Share it with your bank or UPI app support.");
-    } catch {
-      setMessage(trace);
-    }
-  }
-
-  function copyBankDetailsAndOpenPaytm(invoice: UploadedPdf) {
-    const data = invoice.invoiceData;
-    if (!data?.bankAccountNumber || !data.ifsc) return;
-    const details = [
-      `Vendor: ${data.vendorName ?? ""}`,
-      `Bank: ${data.bankName ?? ""}`,
-      `Account holder: ${data.accountHolder ?? ""}`,
-      `Account number: ${data.bankAccountNumber}`,
-      `IFSC: ${data.ifsc}`,
-      ...(Number.isFinite(data.amount) && (data.amount ?? 0) > 0 ? [`Amount: ${formatMoney(data.amount!)}`] : []),
-    ].filter((line) => !line.endsWith(": ")).join("\n");
-    void navigator.clipboard.writeText(details).then(
-      () => setMessage("Bank details copied. In Paytm, choose To Bank Account and verify the details before paying."),
-      () => setMessage("Clipboard access failed. Enter the bank details shown above manually in Paytm and verify them before paying."),
-    );
-    window.location.href = "paytmmp://pay";
-  }
-
   const priorityLabels: Record<InvoicePriority, string> = {
     "vendor-priority": "P1 · U K Packaging",
     overdue: "Overdue",
@@ -670,7 +633,6 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                 invoice.invoiceData?.accountHolder || invoice.invoiceData?.bankAccountNumber || invoice.invoiceData?.ifsc ||
                 invoice.invoiceData?.contactEmail,
               );
-              const latestPaymentAttempt = invoice.invoiceData?.paymentAttempts?.at(-1);
               return (
                 <li key={invoice.id} className="px-5 py-4">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-5">
@@ -832,7 +794,6 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                         </label>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
-                          {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <Button type="button" size="sm" variant="outline" onClick={() => copyBankDetailsAndOpenPaytm(invoice)}>Copy account number and open Paytm</Button> : null}
                         </div>
                       </div>
                       <UpiPaymentQr
@@ -841,17 +802,6 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                         amount={invoice.invoiceData?.amount ?? 0}
                       />
                     </div>
-                    {latestPaymentAttempt ? (
-                      <div className="mt-3 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-xs">
-                        <p className="font-semibold text-foreground">Last payment attempt trace</p>
-                        <p className="mt-1 break-all text-muted-foreground">App reference: <span className="font-medium text-foreground">{latestPaymentAttempt.reference}</span></p>
-                        <p className="mt-0.5 text-muted-foreground">{formatDate(latestPaymentAttempt.attemptedAt)} · {formatMoney(latestPaymentAttempt.amount)} · UPI {latestPaymentAttempt.maskedUpiId}</p>
-                        {latestPaymentAttempt.paymentIntentUrl ? <p className="mt-1 break-all text-muted-foreground">UPI intent URL: <span className="font-mono text-[11px] text-foreground">{latestPaymentAttempt.paymentIntentUrl}</span></p> : null}
-                        <p className="mt-0.5 text-muted-foreground">{latestPaymentAttempt.returnedAt ? `Returned from payment app at ${formatDate(latestPaymentAttempt.returnedAt)}` : "Payment app return not detected"}. Payment outcome is not available to this app.</p>
-                        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void copyPaymentTrace(invoice)}>Copy trace for bank support</Button>
-                      </div>
-                    ) : null}
-                    <p className="mt-2 text-xs text-muted-foreground">The Paytm handoff does not prefill or confirm a bank transfer. In Paytm, choose To Bank Account and verify the beneficiary and amount before paying. Enter your UPI PIN only in Paytm.</p>
                   </div>
                 </li>
               );
