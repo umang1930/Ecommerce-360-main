@@ -42,16 +42,21 @@ const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
 function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: string; amount: number }) {
   const [qrDataUrl, setQrDataUrl] = useState("");
   const validUpiId = /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId.trim());
+  const transactionReference = useMemo(
+    () => `E360-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    [amount, upiId],
+  );
   const paymentUrl = useMemo(() => {
     const params = new URLSearchParams({
       pa: upiId.trim(),
       pn: payeeName.trim() || "Vendor",
+      tr: transactionReference,
       am: amount.toFixed(2),
       cu: "INR",
       tn: "Invoice Payment",
     });
     return `upi://pay?${params.toString()}`;
-  }, [amount, payeeName, upiId]);
+  }, [amount, payeeName, transactionReference, upiId]);
   const googlePayUrl = paymentUrl.replace("upi://pay?", "gpay://upi/pay?");
 
   useEffect(() => {
