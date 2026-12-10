@@ -74,9 +74,8 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
             <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
           </a>
           <p className="mt-2 max-w-48 break-all text-[11px] text-muted-foreground">Pay to {upiId}</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">Scan with your phone, or open a payment app below.</p>
           <a href={googlePayUrl} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay</a>
-          <a href={paymentUrl} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Use another UPI app</a>
+          <a href={paymentUrl} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Choose another UPI app</a>
         </>
       ) : (
         <p className="text-xs text-muted-foreground">Enter a valid vendor UPI ID to generate its payment QR.</p>
