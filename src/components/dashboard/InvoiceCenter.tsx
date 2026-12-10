@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   Download,
   CircleAlert,
@@ -37,6 +38,49 @@ const MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024;
 const HIGH_AMOUNT_THRESHOLD_KEY = "invoice-high-amount-threshold";
 const DEFAULT_HIGH_AMOUNT_THRESHOLD = 10_000;
 const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
+
+function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: string; amount: number }) {
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const validUpiId = /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId.trim());
+  const paymentUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      pa: upiId.trim(),
+      pn: payeeName.trim() || "Vendor",
+      am: amount.toFixed(2),
+      cu: "INR",
+      tn: "Invoice Payment",
+    });
+    return `upi://pay?${params.toString()}`;
+  }, [amount, payeeName, upiId]);
+  const googlePayUrl = paymentUrl.replace("upi://pay?", "gpay://upi/pay?");
+
+  useEffect(() => {
+    let active = true;
+    setQrDataUrl("");
+    if (validUpiId && amount > 0) {
+      void QRCode.toDataURL(paymentUrl, { width: 196, margin: 2, errorCorrectionLevel: "M" })
+        .then((dataUrl) => { if (active) setQrDataUrl(dataUrl); })
+        .catch(() => { if (active) setQrDataUrl(""); });
+    }
+    return () => { active = false; };
+  }, [amount, paymentUrl, validUpiId]);
+
+  return (
+    <aside className="flex min-h-52 flex-col items-center justify-center rounded-lg border border-border bg-card p-3 text-center">
+      {qrDataUrl ? (
+        <>
+          <a href={googlePayUrl} aria-label={`Open Google Pay to pay ${upiId} ₹${amount.toFixed(2)}`} title="Open in Google Pay" className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+            <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
+          </a>
+          <p className="mt-2 text-xs font-medium text-foreground">Click to open Google Pay · Scan to pay ₹{amount.toFixed(2)}</p>
+          <p className="mt-1 max-w-48 break-all text-[11px] text-muted-foreground">{upiId}</p>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">Enter a valid vendor UPI ID to generate its payment QR.</p>
+      )}
+    </aside>
+  );
+}
 
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024
@@ -780,12 +824,21 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                   <div className="mt-3 rounded-xl border border-border bg-background/80 px-3 py-3 sm:px-4">
                     <p className="text-sm font-semibold text-foreground">Manual vendor payment</p>
                     <p className="mt-1 text-xs text-muted-foreground">Invoice amount: {invoice.invoiceData?.amount && invoice.invoiceData.amount > 0 ? formatMoney(invoice.invoiceData.amount) : "Not available"}. No payment provider or transfer verification is connected.</p>
-                    <label className="mt-3 block max-w-md text-xs font-medium text-foreground">Vendor UPI ID
-                      <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} onBlur={() => void saveUpi(invoice)} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
-                    </label>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
-                      {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <Button type="button" size="sm" variant="outline" onClick={() => copyBankDetailsAndOpenPaytm(invoice)}>Copy account number and open Paytm</Button> : null}
+                    <div className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-start">
+                      <div>
+                        <label className="block text-xs font-medium text-foreground">Vendor UPI ID
+                          <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} onBlur={() => void saveUpi(invoice)} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+                        </label>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
+                          {invoice.invoiceData?.bankAccountNumber && invoice.invoiceData?.ifsc ? <Button type="button" size="sm" variant="outline" onClick={() => copyBankDetailsAndOpenPaytm(invoice)}>Copy account number and open Paytm</Button> : null}
+                        </div>
+                      </div>
+                      <UpiPaymentQr
+                        upiId={currentUpi(invoice)}
+                        payeeName={vendorName ?? "Vendor"}
+                        amount={invoice.invoiceData?.amount ?? 0}
+                      />
                     </div>
                     {latestPaymentAttempt ? (
                       <div className="mt-3 rounded-lg border border-border bg-secondary/40 px-3 py-2.5 text-xs">
