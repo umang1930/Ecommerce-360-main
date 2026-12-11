@@ -850,13 +850,13 @@ import {
   type InvoicePriority,
 } from "@/lib/dashboard/invoice-ocr";
 import { BrandLoader } from "./BrandLoader";
- 
+
 const MAX_INVOICE_BYTES = 15 * 1024 * 1024;
 const MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024;
 const HIGH_AMOUNT_THRESHOLD_KEY = "invoice-high-amount-threshold";
 const DEFAULT_HIGH_AMOUNT_THRESHOLD = 10_000;
 const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
- 
+
 function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: string; amount: number }) {
   const [qrDataUrl, setQrDataUrl] = useState("");
   const validUpiId = /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId.trim());
@@ -876,7 +876,7 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
     return `upi://pay?${params.toString()}`;
   }, [amount, payeeName, transactionReference, upiId]);
   const googlePayUrl = paymentUrl.replace("upi://pay?", "gpay://upi/pay?");
- 
+
   useEffect(() => {
     let active = true;
     setQrDataUrl("");
@@ -887,7 +887,7 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
     }
     return () => { active = false; };
   }, [amount, paymentUrl, validUpiId]);
- 
+
   return (
     <aside className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-sm">
       {qrDataUrl ? (
@@ -906,17 +906,17 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
     </aside>
   );
 }
- 
+
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024
     ? `${Math.max(1, Math.round(bytes / 1024))} KB`
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
- 
+
 function formatDate(value: string) {
   return new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
- 
+
 function formatMoney(value: number) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -924,17 +924,17 @@ function formatMoney(value: number) {
     maximumFractionDigits: 2,
   }).format(value);
 }
- 
+
 async function compressInvoicePhoto(file: File): Promise<File> {
   if (!file.type.startsWith("image/") || file.size <= MAX_IMAGE_UPLOAD_BYTES) return file;
- 
+
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
     throw new Error(`Could not prepare ${file.name} for upload. Please retake the photo or choose a JPEG/PNG image.`);
   }
- 
+
   try {
     const qualities = [0.86, 0.78, 0.7, 0.62];
     for (let attempt = 0; attempt < 7; attempt += 1) {
@@ -948,7 +948,7 @@ async function compressInvoicePhoto(file: File): Promise<File> {
       context.fillStyle = "#fff";
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
- 
+
       for (const quality of qualities) {
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
         if (blob && blob.size <= MAX_IMAGE_UPLOAD_BYTES) {
@@ -960,10 +960,10 @@ async function compressInvoicePhoto(file: File): Promise<File> {
   } finally {
     bitmap.close();
   }
- 
+
   throw new Error(`Could not compress ${file.name} enough to upload. Please retake it at a lower resolution.`);
 }
- 
+
 function invoiceDetailTone(priority: InvoicePriority) {
   const tones: Record<InvoicePriority, string> = {
     "vendor-priority": "text-violet-700",
@@ -976,7 +976,7 @@ function invoiceDetailTone(priority: InvoicePriority) {
   };
   return tones[priority];
 }
- 
+
 export function InvoiceCenter() {
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -989,7 +989,7 @@ export function InvoiceCenter() {
   const [amountThreshold, setAmountThreshold] = useState(DEFAULT_HIGH_AMOUNT_THRESHOLD);
   const [statusFilter, setStatusFilter] = useState<InvoicePriority | "all">("all");
   const [upiDrafts, setUpiDrafts] = useState<Record<string, string>>({});
- 
+
   const refresh = useCallback(async () => {
     try {
       setInvoices(await listInvoices());
@@ -1000,13 +1000,13 @@ export function InvoiceCenter() {
       setLoading(false);
     }
   }, []);
- 
+
   useEffect(() => {
     const savedThreshold = Number(window.localStorage.getItem(HIGH_AMOUNT_THRESHOLD_KEY));
     if (Number.isFinite(savedThreshold) && savedThreshold > 0) setAmountThreshold(savedThreshold);
     void refresh();
   }, [refresh]);
- 
+
   useEffect(() => {
     const notePaymentAppReturn = () => {
       if (document.visibilityState !== "visible") return;
@@ -1037,7 +1037,7 @@ export function InvoiceCenter() {
       window.removeEventListener("pageshow", notePaymentAppReturn);
     };
   }, [refresh]);
- 
+
   const prioritizedInvoices = useMemo(
     () =>
       invoices
@@ -1088,13 +1088,13 @@ export function InvoiceCenter() {
     }).length;
     return { totalPaid, totalUnpaid, overdueCount };
   }, [invoices]);
- 
+
   async function upload(selected: FileList | null) {
     const files = Array.from(selected ?? []);
     if (!files.length) return;
     setError("");
     setMessage("");
- 
+
     const accepted: File[] = [];
     const rejected: string[] = [];
     for (const file of files) {
@@ -1110,7 +1110,7 @@ export function InvoiceCenter() {
       }
       accepted.push(file);
     }
- 
+
     if (accepted.length) {
       setBusy(true);
       try {
@@ -1136,7 +1136,7 @@ export function InvoiceCenter() {
     if (inputRef.current) inputRef.current.value = "";
     if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
- 
+
   async function openFile(invoice: UploadedPdf, download = false) {
     if (!download) {
       window.location.assign(`/api/invoices?file=${encodeURIComponent(invoice.id)}`);
@@ -1154,7 +1154,7 @@ export function InvoiceCenter() {
       setError(cause instanceof Error ? cause.message : "Could not open this invoice.");
     }
   }
- 
+
   async function retryReading(invoice: UploadedPdf) {
     setBusy(true);
     setError("");
@@ -1171,7 +1171,7 @@ export function InvoiceCenter() {
       setOcrProgress("");
     }
   }
- 
+
   async function remove(id: string) {
     try {
       await deleteUploadedPdf(id);
@@ -1180,11 +1180,11 @@ export function InvoiceCenter() {
       setError(cause instanceof Error ? cause.message : "Could not delete this invoice.");
     }
   }
- 
+
   function currentUpi(invoice: UploadedPdf) {
     return upiDrafts[invoice.id] ?? invoice.invoiceData?.vendorUpiId ?? "";
   }
- 
+
   async function saveUpi(invoice: UploadedPdf) {
     const vendorUpiId = currentUpi(invoice).trim();
     if (vendorUpiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(vendorUpiId)) {
@@ -1198,7 +1198,7 @@ export function InvoiceCenter() {
       setMessage("Vendor UPI ID saved with the invoice.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save the UPI ID."); }
   }
- 
+
   async function startUpiPayment(invoice: UploadedPdf, vendorName: string) {
     const upiId = currentUpi(invoice).trim();
     const amount = invoice.invoiceData?.amount;
@@ -1218,7 +1218,7 @@ export function InvoiceCenter() {
     //   tr: reference
     // });
     // const paymentIntentUrl = `upi://pay?${params.toString()}`;
- 
+
 const params = {
   pa: upiId.trim(),
   pn: vendorName.trim(),
@@ -1227,18 +1227,18 @@ const params = {
   tn: "Invoice Payment",
   tr: reference,
 };
- 
+
 const query = Object.entries(params)
   .map(
     ([key, value]) =>
       `${key}=${encodeURIComponent(value)}`
   )
   .join("&");
- 
+
 const paymentIntentUrl = `upi://pay?${query}`;
- 
+
 console.log("UPI Payment URL:", paymentIntentUrl);
- 
+
     const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference, paymentIntentUrl);
     setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
     window.location.href = paymentIntentUrl;
@@ -1246,7 +1246,19 @@ console.log("UPI Payment URL:", paymentIntentUrl);
       setError(cause instanceof Error ? `Payment handoff was requested, but its trace could not be saved: ${cause.message}` : "Payment handoff was requested, but its trace could not be saved.");
     });
   }
- 
+
+  function startUpiPaymentTest(invoice: UploadedPdf, vendorName: string) {
+    const upiId = currentUpi(invoice).trim();
+    if (!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return;
+
+    const paymentIntentUrl =
+      `upi://pay?pa=${encodeURIComponent(upiId)}` +
+      `&pn=${encodeURIComponent(vendorName)}` +
+      `&cu=INR`;
+
+    window.location.href = paymentIntentUrl;
+  }
+
   const priorityLabels: Record<InvoicePriority, string> = {
     "vendor-priority": "P1 · U K Packaging",
     overdue: "Overdue",
@@ -1283,7 +1295,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
             </div>
           </div>
         </div>
- 
+
         <div className="p-5 sm:p-6 lg:p-7">
           <div>
             <input
@@ -1343,7 +1355,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
           </div>
         </div>
       </section>
- 
+
       <section aria-labelledby="manual-upi-test-title" className="card-surface flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 id="manual-upi-test-title" className="text-sm font-semibold text-foreground">Manual UPI payment test</h2>
@@ -1356,7 +1368,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
           Pay ₹3 test
         </a>
       </section>
- 
+
       <section aria-label="Invoice summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <article className="card-surface flex items-center gap-3 px-4 py-3.5">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
@@ -1395,7 +1407,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
           </div>
         </article>
       </section>
- 
+
       <section className="card-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
           <div>
@@ -1616,6 +1628,7 @@ console.log("UPI Payment URL:", paymentIntentUrl);
                         </label>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
+                          <Button type="button" size="sm" variant="outline" disabled={!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => startUpiPaymentTest(invoice, vendorName ?? "Vendor")}>Test UPI ID only</Button>
                         </div>
                       </div>
                       <UpiPaymentQr
@@ -1634,5 +1647,3 @@ console.log("UPI Payment URL:", paymentIntentUrl);
     </div>
   );
 }
- 
- 
