@@ -877,6 +877,16 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
   }, [amount, payeeName, transactionReference, upiId]);
   const googlePayUrl = paymentUrl.replace("upi://pay?", "gpay://upi/pay?");
 
+  function tracePaymentLink(action: "google-pay" | "another-upi-app", deepLink: string) {
+    console.info("[Invoice payment trace]", {
+      action,
+      payeeUpiId: upiId.trim(),
+      amount: amount.toFixed(2),
+      deepLink,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
   useEffect(() => {
     let active = true;
     setQrDataUrl("");
@@ -893,12 +903,17 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
       {qrDataUrl ? (
         <>
           <p className="mb-3 text-xs font-semibold text-foreground">Scan to pay {formatMoney(amount)}</p>
-          <a href={googlePayUrl} aria-label={`Open Google Pay to pay ${upiId} ₹${amount.toFixed(2)}`} title="Open in Google Pay" className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+          <a href={googlePayUrl} onClick={() => tracePaymentLink("google-pay", googlePayUrl)} aria-label={`Open Google Pay to pay ${upiId} ₹${amount.toFixed(2)}`} title="Open in Google Pay" className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
             <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
           </a>
           <p className="mt-2 max-w-48 break-all text-[11px] text-muted-foreground">Pay to {upiId}</p>
-          <a href={googlePayUrl} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay</a>
-          <a href={paymentUrl} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Choose another UPI app</a>
+          <a href={googlePayUrl} onClick={() => tracePaymentLink("google-pay", googlePayUrl)} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay</a>
+          <a href={paymentUrl} onClick={() => tracePaymentLink("another-upi-app", paymentUrl)} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Choose another UPI app</a>
+          <details className="mt-2 max-w-full text-left text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer">Payment deep links</summary>
+            <p className="mt-1 break-all">UPI: {paymentUrl}</p>
+            <p className="mt-1 break-all">Google Pay: {googlePayUrl}</p>
+          </details>
         </>
       ) : (
         <p className="text-xs text-muted-foreground">Enter a valid vendor UPI ID to generate its payment QR.</p>
@@ -1237,7 +1252,15 @@ const query = Object.entries(params)
 
 const paymentIntentUrl = `upi://pay?${query}`;
 
-console.log("UPI Payment URL:", paymentIntentUrl);
+console.info("[Invoice payment trace]", {
+  action: "pay-now",
+  invoiceId: invoice.id,
+  reference,
+  payeeUpiId: upiId,
+  amount: Number(amount).toFixed(2),
+  deepLink: paymentIntentUrl,
+  createdAt: new Date().toISOString(),
+});
 
     const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference, paymentIntentUrl);
     setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
@@ -1256,6 +1279,13 @@ console.log("UPI Payment URL:", paymentIntentUrl);
       `&pn=${encodeURIComponent(vendorName)}` +
       `&cu=INR`;
 
+    console.info("[Invoice payment trace]", {
+      action: "test-upi-id",
+      invoiceId: invoice.id,
+      payeeUpiId: upiId,
+      deepLink: paymentIntentUrl,
+      createdAt: new Date().toISOString(),
+    });
     window.location.href = paymentIntentUrl;
   }
 

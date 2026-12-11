@@ -10,6 +10,8 @@ export const Route = createFileRoute("/manual-payment")({ component: ManualPayme
 function ManualPaymentPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const [upiId, setUpiId] = useState("");
+  const [paymentLink, setPaymentLink] = useState("");
+  const [paymentLinkError, setPaymentLinkError] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [confirmAccountNumber, setConfirmAccountNumber] = useState("");
@@ -20,6 +22,14 @@ function ManualPaymentPage() {
     const params = new URLSearchParams({ pa: upiId.trim(), pn: "Receiver", am: "3.00", cu: "INR" });
     return `upi://pay?${params.toString()}`;
   }, [upiId]);
+  const paymentLinkUrl = useMemo(() => {
+    try {
+      const url = new URL(paymentLink.trim());
+      return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+    } catch {
+      return null;
+    }
+  }, [paymentLink]);
   const bankDetailsValid = accountHolder.trim().length > 0
     && /^\d{6,20}$/.test(accountNumber.trim())
     && accountNumber.trim() === confirmAccountNumber.trim()
@@ -43,6 +53,20 @@ function ManualPaymentPage() {
     window.location.href = "paytmmp://pay";
   }
 
+  function openPaymentLink() {
+    if (!paymentLinkUrl) {
+      setPaymentLinkError("Paste a valid payment link starting with https:// or http://.");
+      return;
+    }
+    const deepLink = paymentLinkUrl.toString();
+    console.info("[Manual payment trace]", {
+      action: "open-pasted-payment-link",
+      deepLink,
+      createdAt: new Date().toISOString(),
+    });
+    window.location.assign(deepLink);
+  }
+
   useEffect(() => {
     if (!isLoading && !isAuthenticated) window.location.assign("/login?next=%2Fmanual-payment");
   }, [isLoading, isAuthenticated]);
@@ -54,8 +78,35 @@ function ManualPaymentPage() {
     <div className="flex min-h-screen bg-background">
       <AppSidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <DashboardHeader title="Manual Payment" subtitle="Test a basic UPI payment link with a ₹3 request." />
+        <DashboardHeader title="Manual Payment" subtitle="Open a pasted Paytm payment link or test a UPI payment request." />
         <main className="w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+            <h2 className="text-base font-semibold text-foreground">Pay using a payment link</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Paste the Paytm payment link you received. Pay now opens that link so you can review and complete payment in Paytm.
+            </p>
+            <label className="mt-5 block text-sm font-medium text-foreground" htmlFor="payment-link">Payment link</label>
+            <input
+              id="payment-link"
+              type="url"
+              inputMode="url"
+              value={paymentLink}
+              onChange={(event) => { setPaymentLink(event.target.value); setPaymentLinkError(""); }}
+              placeholder="https://…"
+              autoComplete="url"
+              className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            />
+            <button
+              type="button"
+              disabled={!paymentLinkUrl}
+              onClick={openPaymentLink}
+              className={`mt-4 inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors ${paymentLinkUrl ? "bg-primary text-primary-foreground hover:bg-primary/90" : "cursor-not-allowed bg-muted text-muted-foreground"}`}
+            >
+              Pay now
+            </button>
+            {paymentLinkError ? <p role="alert" className="mt-2 text-xs text-destructive">{paymentLinkError}</p> : null}
+            {paymentLinkUrl ? <p className="mt-3 break-all rounded-md bg-muted p-3 font-mono text-xs text-muted-foreground">Link to open: {paymentLinkUrl.toString()}</p> : null}
+          </section>
           <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
             <h2 className="text-base font-semibold text-foreground">UPI payment test</h2>
             <p className="mt-1 text-sm text-muted-foreground">
