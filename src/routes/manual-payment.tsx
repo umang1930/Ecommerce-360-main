@@ -25,7 +25,10 @@ function ManualPaymentPage() {
   const paymentLinkUrl = useMemo(() => {
     try {
       const url = new URL(paymentLink.trim());
-      return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+      const isWebLink = url.protocol === "https:" || url.protocol === "http:";
+      const isUpiDeepLink = (url.protocol === "gpay:" && url.hostname === "upi" && url.pathname === "/pay")
+        || (url.protocol === "upi:" && url.hostname === "pay");
+      return isWebLink || isUpiDeepLink ? url : null;
     } catch {
       return null;
     }
@@ -55,7 +58,7 @@ function ManualPaymentPage() {
 
   function openPaymentLink() {
     if (!paymentLinkUrl) {
-      setPaymentLinkError("Paste a valid payment link starting with https:// or http://.");
+      setPaymentLinkError("Paste a valid http(s), upi://pay, or gpay://upi/pay link.");
       return;
     }
     const deepLink = paymentLinkUrl.toString();
@@ -83,7 +86,7 @@ function ManualPaymentPage() {
           <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
             <h2 className="text-base font-semibold text-foreground">Pay using a payment link</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Paste the Paytm payment link you received. Pay now opens that link so you can review and complete payment in Paytm.
+              Paste a payment URL or UPI app link. Pay now opens it so you can review and complete payment in the selected app.
             </p>
             <label className="mt-5 block text-sm font-medium text-foreground" htmlFor="payment-link">Payment link</label>
             <input
@@ -92,7 +95,7 @@ function ManualPaymentPage() {
               inputMode="url"
               value={paymentLink}
               onChange={(event) => { setPaymentLink(event.target.value); setPaymentLinkError(""); }}
-              placeholder="https://…"
+              placeholder="https://… or gpay://upi/pay?…"
               autoComplete="url"
               className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             />
