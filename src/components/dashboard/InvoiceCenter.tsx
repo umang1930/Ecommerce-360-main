@@ -857,7 +857,17 @@ const HIGH_AMOUNT_THRESHOLD_KEY = "invoice-high-amount-threshold";
 const DEFAULT_HIGH_AMOUNT_THRESHOLD = 10_000;
 const PENDING_PAYMENT_ATTEMPT_KEY = "invoice-pending-payment-attempt";
 
+function useIOSPaymentSupport() {
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    setSupported(/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  }, []);
+  return supported;
+}
+
 function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: string; amount: number }) {
+  const isIOS = useIOSPaymentSupport();
   const [qrDataUrl, setQrDataUrl] = useState("");
   const validUpiId = /^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId.trim());
   const transactionReference = useMemo(
@@ -873,11 +883,11 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
       cu: "INR",
       tn: "Invoice Payment",
     });
-    return `upi://pay?${params.toString()}`;
+    return `upi://pay?${params.toString().replace(/\+/g, "%20")}`;
   }, [amount, payeeName, transactionReference, upiId]);
   const googlePayUrl = paymentUrl.replace("upi://pay?", "gpay://upi/pay?");
 
-  function tracePaymentLink(action: "google-pay" | "another-upi-app", deepLink: string) {
+  function tracePaymentLink(action: "google-pay", deepLink: string) {
     console.info("[Invoice payment trace]", {
       action,
       payeeUpiId: upiId.trim(),
@@ -903,17 +913,23 @@ function UpiPaymentQr({ upiId, payeeName, amount }: { upiId: string; payeeName: 
       {qrDataUrl ? (
         <>
           <p className="mb-3 text-xs font-semibold text-foreground">Scan to pay {formatMoney(amount)}</p>
+          {isIOS ? (
           <a href={googlePayUrl} onClick={() => tracePaymentLink("google-pay", googlePayUrl)} aria-label={`Open Google Pay to pay ${upiId} ₹${amount.toFixed(2)}`} title="Open in Google Pay" className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
             <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
           </a>
+          ) : (
+            <img src={qrDataUrl} alt={`UPI payment QR for ${upiId}, ₹${amount.toFixed(2)}`} className="size-48 max-w-full" />
+          )}
           <p className="mt-2 max-w-48 break-all text-[11px] text-muted-foreground">Pay to {upiId}</p>
-          <a href={googlePayUrl} onClick={() => tracePaymentLink("google-pay", googlePayUrl)} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay</a>
-          <a href={paymentUrl} onClick={() => tracePaymentLink("another-upi-app", paymentUrl)} className="mt-2 text-xs font-medium text-primary underline underline-offset-2">Choose another UPI app</a>
+          {isIOS && <>
+          <a href={googlePayUrl} onClick={() => tracePaymentLink("google-pay", googlePayUrl)} className="mt-3 inline-flex min-h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90">Open Google Pay on iOS</a>
+
           <details className="mt-2 max-w-full text-left text-[11px] text-muted-foreground">
             <summary className="cursor-pointer">Payment deep links</summary>
-            <p className="mt-1 break-all">UPI: {paymentUrl}</p>
+
             <p className="mt-1 break-all">Google Pay: {googlePayUrl}</p>
           </details>
+          </>}
         </>
       ) : (
         <p className="text-xs text-muted-foreground">Enter a valid vendor UPI ID to generate its payment QR.</p>
@@ -993,6 +1009,7 @@ function invoiceDetailTone(priority: InvoicePriority) {
 }
 
 export function InvoiceCenter() {
+  const isIOS = useIOSPaymentSupport();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [invoices, setInvoices] = useState<UploadedPdf[]>([]);
@@ -1218,49 +1235,20 @@ export function InvoiceCenter() {
     const upiId = currentUpi(invoice).trim();
     const amount = invoice.invoiceData?.amount;
     if (!Number.isFinite(amount) || (amount ?? 0) <= 0 || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return;
-    if (!window.confirm(`Review payment details\n\nVendor: ${vendorName}\nUPI ID: ${upiId}\nAmount: ${formatMoney(amount!)}\n\nContinue to a UPI app? Review the request there and enter your UPI PIN only in that app.`)) return;
+    if (!window.confirm(`Review payment details\n\nVendor: ${vendorName}\nUPI ID: ${upiId}\nAmount: ${formatMoney(amount!)}\n\nContinue to Google Pay? Review the request there and enter your UPI PIN only in that app.`)) return;
     const reference = `E360-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     try {
       window.sessionStorage.setItem(PENDING_PAYMENT_ATTEMPT_KEY, JSON.stringify({ invoiceId: invoice.id, reference }));
     } catch { /* The attempt still launches if browser storage is unavailable. */ }
-    // const params = new URLSearchParams({ pa: upiId, pn: vendorName, am: String(amount), cu: "INR", tn: `Invoice ${invoice.name}`, tr: reference });
-    // const params = new URLSearchParams({
-    //   pa: upiId,
-    //   pn: vendorName,
-    //   am: String(amount),
-    //   cu: "INR",
-    //   tn: `Invoice ${invoice.name}`,
-    //   tr: reference
-    // });
-    // const paymentIntentUrl = `upi://pay?${params.toString()}`;
-
-const params = {
-  pa: upiId.trim(),
-  pn: vendorName.trim(),
-  am: Number(amount).toFixed(2),
-  cu: "INR",
-  tn: "Invoice Payment",
-  tr: reference,
-};
-
-const query = Object.entries(params)
-  .map(
-    ([key, value]) =>
-      `${key}=${encodeURIComponent(value)}`
-  )
-  .join("&");
-
-const paymentIntentUrl = `upi://pay?${query}`;
-
-console.info("[Invoice payment trace]", {
-  action: "pay-now",
-  invoiceId: invoice.id,
-  reference,
-  payeeUpiId: upiId,
-  amount: Number(amount).toFixed(2),
-  deepLink: paymentIntentUrl,
-  createdAt: new Date().toISOString(),
-});
+    const params = new URLSearchParams({
+      pa: upiId,
+      pn: vendorName.trim() || "Vendor",
+      am: Number(amount).toFixed(2),
+      cu: "INR",
+      tn: "Invoice Payment",
+      tr: reference,
+    });
+    const paymentIntentUrl = `gpay://upi/pay?${params.toString().replace(/\+/g, "%20")}`;
 
     const logAttempt = recordInvoicePaymentAttempt(invoice.id, upiId, amount!, reference, paymentIntentUrl);
     setMessage(`Payment handoff requested. App trace reference: ${reference}. Returning from the payment app will not confirm payment.`);
@@ -1275,7 +1263,7 @@ console.info("[Invoice payment trace]", {
     if (!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) return;
 
     const paymentIntentUrl =
-      `upi://pay?pa=${encodeURIComponent(upiId)}` +
+      `gpay://upi/pay?pa=${encodeURIComponent(upiId)}` +
       `&pn=${encodeURIComponent(vendorName)}` +
       `&cu=INR`;
 
@@ -1386,18 +1374,20 @@ console.info("[Invoice payment trace]", {
         </div>
       </section>
 
+      {isIOS && (
       <section aria-labelledby="manual-upi-test-title" className="card-surface flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 id="manual-upi-test-title" className="text-sm font-semibold text-foreground">Manual UPI payment test</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Test recipient: umangshrimali2001-2@okaxis · Amount: ₹3.00. Opens your installed UPI app; verify the details there before paying.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Test recipient: umangshrimali2001-2@okaxis · Amount: ₹3.00. Opens Google Pay on iOS. Verify the details there before paying.</p>
         </div>
         <a
-          href="upi://pay?pa=umangshrimali2001-2@okaxis&pn=Receiver&am=3.00&cu=INR"
+          href="gpay://upi/pay?pa=umangshrimali2001-2@okaxis&pn=Receiver&am=3.00&cu=INR"
           className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           Pay ₹3 test
         </a>
       </section>
+      )}
 
       <section aria-label="Invoice summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <article className="card-surface flex items-center gap-3 px-4 py-3.5">
@@ -1657,8 +1647,10 @@ console.info("[Invoice payment trace]", {
                           <input value={currentUpi(invoice)} onChange={(event) => setUpiDrafts((drafts) => ({ ...drafts, [invoice.id]: event.target.value }))} onBlur={() => void saveUpi(invoice)} placeholder="vendor@bank" autoComplete="off" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
                         </label>
                         <div className="mt-3 flex flex-wrap gap-2">
+                          {isIOS ? <>
                           <Button type="button" size="sm" disabled={invoice.invoiceData?.paid || !(Number.isFinite(invoice.invoiceData?.amount) && (invoice.invoiceData?.amount ?? 0) > 0) || !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => void startUpiPayment(invoice, vendorName ?? "Vendor")}>Pay now</Button>
                           <Button type="button" size="sm" variant="outline" disabled={!/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(currentUpi(invoice).trim())} onClick={() => startUpiPaymentTest(invoice, vendorName ?? "Vendor")}>Test UPI ID only</Button>
+                          </> : <p className="text-xs text-muted-foreground">Scan the QR code with your phone. Direct payment links require Google Pay on iOS.</p>}
                         </div>
                       </div>
                       <UpiPaymentQr
